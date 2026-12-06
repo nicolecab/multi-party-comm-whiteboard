@@ -1,0 +1,7 @@
+logs
+results
+__pycache__
+.git
+docs
+legacy
+tests

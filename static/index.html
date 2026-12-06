@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whiteboard colaborativo</title>
+<style>
+  :root { --bg: #15171c; --panel: #22262e; --text: #d6dae2; --muted: #8b92a0; --ok: #27ae60; --warn: #f2994a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid #2f343e; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .k { color: var(--muted); margin-right: 4px; }
+  .v { font-variant-numeric: tabular-nums; }
+  .v.warn { color: var(--warn); font-weight: 600; }
+  .mono { font-family: ui-monospace, monospace; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #d9534f; display: inline-block; }
+  .dot.on { background: var(--ok); }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px 16px; min-height: 0; }
+  canvas { max-width: 100%; max-height: 100%; aspect-ratio: 1.6; border-radius: 10px; box-shadow: 0 6px 28px rgba(0,0,0,.45); touch-action: none; background: #1e2127; }
+  footer { padding: 6px 16px 10px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="conn" class="dot" title="conexão com o par local"></span>Whiteboard colaborativo</h1>
+  <span><span class="k">Processo</span><span class="v" id="peer">–</span></span>
+  <span><span class="k">Ordenação</span><span class="v" id="ordering">–</span></span>
+  <span><span class="k">Sessão</span><span class="v" id="state">–</span></span>
+  <span><span class="k">Entregues</span><span class="v" id="delivered">0</span></span>
+  <span title="mensagens recebidas que aguardam na fila de espera (hold-back queue) até poderem ser entregues na ordem total"><span class="k">Na fila de espera</span><span class="v" id="pending">0</span></span>
+  <span title="trechos que você desenhou e que ainda não voltaram ordenados"><span class="k">Seus trechos não entregues</span><span class="v" id="mine">0</span></span>
+  <span title="resumo do estado do quadro; réplicas consistentes mostram o mesmo valor"><span class="k">Estado</span><span class="v mono" id="hash">–</span></span>
+  <span><span class="k">Rede</span><span class="v" id="net">–</span></span>
+</header>
+<main><canvas id="board"></canvas></main>
+<footer>
+  O que você desenha aparece primeiro semitransparente (prévia local) e passa a valer quando volta
+  entregue pelo multicast, na mesma ordem em todos os processos. Abra a interface de outro processo
+  ao lado e compare o campo <b>Estado</b>.
+</footer>
+<script src="static/whiteboard.js"></script>
+</body>
+</html>

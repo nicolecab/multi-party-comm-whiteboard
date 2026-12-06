@@ -1,39 +1,61 @@
-from socket import *
-import pickle
-from constMP import *
+import argparse
+import threading
 
-port = GROUPMNGR_TCP_PORT
-membership = []
+import netutil
+from constMP import GROUPMNGR_TCP_PORT
 
-def serverLoop():
-  serverSock = socket(AF_INET, SOCK_STREAM)
-  # Allow immediate reuse of the port after closing
-  serverSock.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
-  serverSock.bind(('0.0.0.0', port))
-  serverSock.listen(6)
-  while(1):
-    (conn, addr) = serverSock.accept()
-    msgPack = conn.recv(2048)
-    req = pickle.loads(msgPack)
-    if req["op"] == "register":
-      membership.append((req["ipaddr"],req["port"]))
-      print ('Registered peer: ', req)
-    elif req["op"] == "list":
-      list = []
-      for m in membership:
-        list.append(m[0])
-      print ('List of peers sent to server: ', list)
-      conn.send(pickle.dumps(list))
-    elif req["op"] == "unregister":
-      # to do
-      pass
-    elif req["op"] == "stop":
-      print("Stopping.")
-      serverSock.close()
-      break
-    else:
-      pass # fix (send back an answer in case of unknown op
 
-  conn.close()
+class GroupMngr:
+  def __init__(self, port):
+    self.port = port
+    self.members = {}
+    self.lock = threading.Lock()
 
-serverLoop()
+  def handle(self, req):
+    op = req.get('op') if isinstance(req, dict) else None
+    with self.lock:
+      if op == 'register':
+        key = (str(req['ipaddr']), int(req['udp_port']))
+        self.members.pop(key, None)
+        self.members[key] = {'ipaddr': key[0], 'udp_port': key[1],
+                             'tcp_port': int(req['tcp_port']), 'http_port': int(req.get('http_port', 0))}
+        print('Registered peer:', self.members[key])
+        return {'ok': True}
+      if op == 'unregister':
+        key = (str(req['ipaddr']), int(req['udp_port']))
+        removed = self.members.pop(key, None)
+        print('Unregistered peer:', key if removed else '(desconhecido) %s' % (key,))
+        return {'ok': True}
+      if op == 'list':
+        peers = list(self.members.values())
+        print('List of peers sent:', [(p['ipaddr'], p['udp_port']) for p in peers])
+        return {'ok': True, 'peers': peers}
+      if op == 'stop':
+        return {'ok': True, 'stop': True}
+    return {'ok': False, 'error': 'operação desconhecida: %r' % (op,)}
+
+  def serve(self):
+    sock = netutil.listen_tcp(self.port)
+    print('Group manager listening on TCP port', self.port)
+    while True:
+      conn, _ = sock.accept()
+      with conn:
+        try:
+          req = netutil.recv_msg(conn)
+          resp = self.handle(req)
+        except Exception as e:
+          resp = {'ok': False, 'error': str(e)}
+        try:
+          netutil.send_msg(conn, resp)
+        except OSError:
+          pass
+      if resp.get('stop'):
+        print('Stopping.')
+        sock.close()
+        return
+
+
+if __name__ == '__main__':
+  ap = argparse.ArgumentParser(description='Gerenciador de grupo: registro e descoberta dos pares.')
+  ap.add_argument('--port', type=int, default=GROUPMNGR_TCP_PORT)
+  GroupMngr(ap.parse_args().port).serve()

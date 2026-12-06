@@ -1,0 +1,36 @@
+x-peer: &peer
+  image: mpcomm-whiteboard
+  pull_policy: never
+  cap_add: [NET_ADMIN]
+  depends_on: [servers]
+  networks: [wb]
+  command: >
+    sh -c 'tc qdisc add dev eth0 root netem $$NETEM &&
+           echo "netem: $$NETEM" &&
+           exec python -u peerCommunicatorUDP.py --ip local --groupmngr servers --udp-port 6789 --tcp-port 5679 --http-port 8000'
+
+services:
+  servers:
+    build: { context: .., dockerfile: docker/Dockerfile }
+    image: mpcomm-whiteboard
+    networks: [wb]
+    command: python -u GroupMngr.py
+
+  a1: { <<: *peer, environment: { NETEM: "${A_NETEM:-delay 5ms 2ms}" }, ports: ["8000:8000"] }
+  a2: { <<: *peer, environment: { NETEM: "${A_NETEM:-delay 5ms 2ms}" }, ports: ["8001:8000"] }
+  a3: { <<: *peer, environment: { NETEM: "${A_NETEM:-delay 5ms 2ms}" }, ports: ["8002:8000"] }
+  b1: { <<: *peer, environment: { NETEM: "${B_NETEM:-delay 60ms 30ms loss 2%}" }, ports: ["8003:8000"] }
+  b2: { <<: *peer, environment: { NETEM: "${B_NETEM:-delay 60ms 30ms loss 2%}" }, ports: ["8004:8000"] }
+
+  coordinator:
+    image: mpcomm-whiteboard
+    pull_policy: never
+    networks: [wb]
+    profiles: [tools]
+    volumes: ["../results:/app/results"]
+    entrypoint: ["python", "-u", "comparisonServer.py", "--groupmngr", "servers"]
+    stdin_open: true
+    tty: true
+
+networks:
+  wb: {}
