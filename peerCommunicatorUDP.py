@@ -10,7 +10,7 @@ import ordering
 import whiteboard
 from constMP import (GROUPMNGR_ADDR, GROUPMNGR_TCP_PORT, PEER_HTTP_PORT, PEER_TCP_PORT,
                      PEER_UDP_PORT, SERVER_PORT)
-from transport import ReliableTransport
+from transport import ReliableMulticast
 from webui import WebUI
 
 
@@ -34,7 +34,7 @@ class Peer:
     self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     self.sock.bind(('0.0.0.0', args.udp_port))
     self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
-    self.transport = ReliableTransport(self.sock, self._from_transport)
+    self.transport = ReliableMulticast(self.sock, self._from_transport)
 
     self.ctrl = netutil.listen_tcp(args.tcp_port)
     threading.Thread(target=self._control_loop, daemon=True, name='control').start()
@@ -121,7 +121,7 @@ class Peer:
       self.board.reset()
       self.ends, self.ended_local = set(), False
       self.sent_at, self.latencies = {}, []
-      self.policy = ordering.POLICIES[req.get('ordering', 'total')](self.transport, self.me, self.n, self._deliver)
+      self.policy = ordering.POLICIES[req.get('ordering', 'lamport')](self.transport, self.me, self.n, self._deliver)
       self.policy.session = self.session
       self.state, self.t_start = 'starting', time.time()
     print('Session %d: I am peer %d of %d; ordering=%s, mode=%s' % (self.session, self.me, self.n, self.policy.name, req.get('mode')))

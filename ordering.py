@@ -1,3 +1,4 @@
+import bisect
 import heapq
 import threading
 
@@ -99,4 +100,76 @@ class TotalOrdering:
     return [q for q in range(self.n) if q not in (src, self.me) and not (self.last_seen[q] > head)]
 
 
-POLICIES = {'total': TotalOrdering, 'none': NoOrdering}
+class LamportOrdering:
+  name = 'lamport'
+
+  def __init__(self, transport, me, n, deliver):
+    self.transport, self.me, self.n, self.deliver = transport, me, n, deliver
+    self.lock = threading.Lock()
+    self.clock = 0
+    self.queue = []
+    self.newest = [None] * n
+    self.stats = {'data_sent': 0, 'acks_sent': 0}
+
+  def multicast(self, body):
+    with self.lock:
+      self.clock += 1
+      m = {'k': 'D', 'ts': self.clock, 'b': body}
+      self.stats['data_sent'] += 1
+      self.transport.broadcast(m)
+      self._receive(self.me, m)
+      self._try_deliver()
+
+  def on_receive(self, src, m):
+    if not isinstance(m, dict) or m.get('k') not in ('D', 'A') or not isinstance(m.get('ts'), int):
+      return
+    if not 0 <= src < self.n:
+      return
+    with self.lock:
+      self._receive(src, m)
+      self._try_deliver()
+
+  def _receive(self, src, m):
+    ts = m['ts']
+    self.clock = max(self.clock, ts) + 1
+    self._enqueue(ts, src, m['k'], m.get('b'))
+    if m['k'] == 'D':
+      self.clock += 1
+      self.stats['acks_sent'] += 1
+      self.transport.broadcast({'k': 'A', 'ts': self.clock, 'of': [ts, src]})
+      self._enqueue(self.clock, self.me, 'A', None)
+
+  def _enqueue(self, ts, src, kind, body):
+    bisect.insort(self.queue, (ts, src, kind, body))
+    if self.newest[src] is None or ts > self.newest[src]:
+      self.newest[src] = ts
+
+  def _try_deliver(self):
+    q, i = self.queue, 0
+    while i < len(q):
+      ts, src, kind, body = q[i]
+      if kind == 'A':
+        if self.newest[src] > ts:
+          del q[i]
+        else:
+          i += 1
+        continue
+      if self._waiting_for(ts):
+        return
+      del q[i]
+      if self.newest[src] == ts:
+        self.newest[src] = max((e[0] for e in q if e[1] == src), default=None)
+      self.deliver(src, body, (ts, src))
+
+  def _waiting_for(self, ts):
+    return [k for k in range(self.n) if self.newest[k] is None or self.newest[k] <= ts]
+
+  def pending(self):
+    return sum(1 for e in self.queue if e[2] == 'D')
+
+  def blocked_by(self):
+    head = next((e for e in self.queue if e[2] == 'D'), None)
+    return self._waiting_for(head[0]) if head else []
+
+
+POLICIES = {'lamport': LamportOrdering, 'total': TotalOrdering, 'none': NoOrdering}

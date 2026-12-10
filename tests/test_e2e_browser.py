@@ -103,7 +103,7 @@ class BrowserTest(Cluster):
     async def go():
       async with async_playwright() as pw:
         pages = await self.open_pages(pw)
-        self.start({'ordering': 'total', 'mode': 'interactive', 'jitter_ms': 60})
+        self.start({'ordering': 'lamport', 'mode': 'interactive', 'jitter_ms': 60})
         await asyncio.sleep(0.8)
         await asyncio.gather(self.stroke(pages[0], self.wave(300, 120, 0), 1),
                              self.stroke(pages[1], self.wave(350, 140, 2), 2),
@@ -124,7 +124,7 @@ class BrowserTest(Cluster):
     async def go():
       async with async_playwright() as pw:
         pages = await self.open_pages(pw)
-        self.start({'ordering': 'total', 'mode': 'interactive', 'jitter_ms': 60})
+        self.start({'ordering': 'lamport', 'mode': 'interactive', 'jitter_ms': 60})
         await asyncio.sleep(0.8)
         await self.stroke(pages[2], self.wave(500, 50, 0), 6)
         long_stroke = asyncio.ensure_future(self.stroke(pages[0], self.wave(300, 120, 0), 1, delay=0.04))
@@ -149,7 +149,7 @@ class BrowserTest(Cluster):
     async def go():
       async with async_playwright() as pw:
         pages = await self.open_pages(pw)
-        self.start({'ordering': 'total', 'mode': 'interactive'})
+        self.start({'ordering': 'lamport', 'mode': 'interactive'})
         await asyncio.sleep(0.8)
         await self.stroke(pages[0], self.wave(300, 100, 0), 2)
         await self.settle(pages)
@@ -178,7 +178,7 @@ class BrowserTest(Cluster):
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
         await pg.goto('http://127.0.0.1:%d/' % self.peers[0]['http_port'])
-        self.start({'ordering': 'total', 'mode': 'interactive'})
+        self.start({'ordering': 'lamport', 'mode': 'interactive'})
         await asyncio.sleep(0.8)
         self.assertLessEqual(await pg.evaluate('document.documentElement.scrollWidth'), 390, 'rolagem horizontal')
         cdp = await ctx.new_cdp_session(pg)

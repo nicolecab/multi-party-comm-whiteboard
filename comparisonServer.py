@@ -249,11 +249,12 @@ def ask(prompt, choices, default):
 
 
 def prompt_cfg(args):
-  o = ask('Ordenação: t=total (Lamport), n=nenhuma, 0=encerrar', ['t', 'n', '0'], 't')
+  o = ask('Ordenação: l=total (Lamport, ACK explícito), t=total (Lamport, ACK implícito), n=nenhuma, 0=encerrar',
+          ['l', 't', 'n', '0'], 'l')
   if o == '0':
     return None
   m = ask('Modo: b=bots (automático), i=interativo (navegador)', ['b', 'i'], 'i')
-  cfg = base_cfg(args, 'total' if o == 't' else 'none', 'bots' if m == 'b' else 'interactive')
+  cfg = base_cfg(args, {'l': 'lamport', 't': 'total', 'n': 'none'}[o], 'bots' if m == 'b' else 'interactive')
   if m == 'b':
     cfg['n_ops'] = int(input('Operações por par (padrão %d)=> ' % args.ops) or args.ops)
   cfg['jitter_ms'] = int(input('Jitter de rede emulado em ms (padrão %d)=> ' % args.jitter) or args.jitter)
@@ -284,7 +285,8 @@ def main():
   ap.add_argument('--groupmngr', default=GROUPMNGR_ADDR)
   ap.add_argument('--groupmngr-port', type=int, default=GROUPMNGR_TCP_PORT)
   ap.add_argument('--batch', action='store_true', help='não pergunta nada: roda as sessões dos argumentos e sai')
-  ap.add_argument('--ordering', choices=['total', 'none', 'both'], default='both')
+  ap.add_argument('--ordering', choices=['lamport', 'total', 'none', 'both', 'all'], default='both',
+                  help='both = none + lamport; all = none + total + lamport')
   ap.add_argument('--mode', choices=['bots', 'interactive'], default='bots')
   ap.add_argument('--ops', type=int, default=150, help='operações por par no modo bots')
   ap.add_argument('--delay', type=int, default=0, help='atraso base emulado por datagrama (ms)')
@@ -307,7 +309,7 @@ def main():
     jitters = [int(j) for j in args.jitter_list.split(',')] if args.jitter_list else [args.jitter]
     for _ in range(args.runs):
       for j in jitters:
-        for o in (['none', 'total'] if args.ordering == 'both' else [args.ordering]):
+        for o in {'both': ['none', 'lamport'], 'all': ['none', 'total', 'lamport']}.get(args.ordering, [args.ordering]):
           cfg = base_cfg(args, o, args.mode)
           cfg['jitter_ms'] = j
           results.append(c.run_session(cfg))

@@ -142,17 +142,18 @@ class IntegrationTest(Cluster):
     self.assertEqual(st, 409)
     self.assertFalse(json.loads(body)['ok'])
 
-  def test_2_bots_total_with_loss_jitter_and_late_starter(self):
-    self.start({'ordering': 'total', 'mode': 'bots', 'n_ops': 60, 'jitter_ms': 60, 'loss': 0.15, 'seed': 5,
+  def test_2_bots_lamport_with_loss_jitter_and_late_starter(self):
+    self.start({'ordering': 'lamport', 'mode': 'bots', 'n_ops': 60, 'jitter_ms': 60, 'loss': 0.15, 'seed': 5,
                 'clear_prob': 0.05}, late=3, late_delay=1.5)
     logs = self.collect()
     self.assertConsistent(logs, expected_ops=N * 61)
-    self.assertGreater(sum(r['stats']['retransmitted'] for r in logs), 0)
+    self.assertGreater(sum(r['stats']['nack_retransmitted'] for r in logs), 0)
+    self.assertEqual(sum(r['stats']['acks_sent'] for r in logs), N * N * 61)
 
   def test_3_http_concurrent_users_with_clear(self):
     sse = SSE(self.peers[2]['http_port'])
     sse.start()
-    self.start({'ordering': 'total', 'mode': 'interactive', 'jitter_ms': 40})
+    self.start({'ordering': 'lamport', 'mode': 'interactive', 'jitter_ms': 40})
     time.sleep(0.3)
     sent = {i: [] for i in range(N)}
 
@@ -190,7 +191,7 @@ class IntegrationTest(Cluster):
     self.assertEqual(ops[-1]['hash'], logs[2]['state_hash'][:12])
 
   def test_4_reconnecting_browser_gets_same_state(self):
-    self.start({'ordering': 'total', 'mode': 'bots', 'n_ops': 40, 'jitter_ms': 30, 'seed': 8})
+    self.start({'ordering': 'lamport', 'mode': 'bots', 'n_ops': 40, 'jitter_ms': 30, 'seed': 8})
     logs = self.collect()
     sse = SSE(self.peers[1]['http_port'])
     sse.start()
@@ -201,7 +202,7 @@ class IntegrationTest(Cluster):
     self.assertEqual(hello['status']['hash'], logs[1]['state_hash'][:12])
 
   def test_5_malformed_inputs(self):
-    self.start({'ordering': 'total', 'mode': 'interactive'})
+    self.start({'ordering': 'lamport', 'mode': 'interactive'})
     time.sleep(0.3)
     port = self.peers[0]['http_port']
     self.assertEqual(http_req(port, 'POST', '/op', raw=b'{nao e json')[0], 400)
@@ -236,11 +237,11 @@ class IntegrationTest(Cluster):
     self.assertGreater(len({r['state_hash'] for r in logs}), 1)
 
   def test_7_back_to_back_sessions_reset_state(self):
-    for ordering in ('total', 'total', 'none', 'total'):
+    for ordering in ('lamport', 'total', 'none', 'lamport', 'total'):
       self.start({'ordering': ordering, 'mode': 'bots', 'n_ops': 15})
       logs = self.collect()
       self.assertTrue(all(len(r['log']) == N * 16 for r in logs))
-      if ordering == 'total':
+      if ordering != 'none':
         self.assertConsistent(logs)
 
 

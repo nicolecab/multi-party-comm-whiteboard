@@ -254,7 +254,7 @@
       st.pending = []; st.pendingKeys.clear(); st.outbox = []; st.cur = null; rebuildPreview();
     }
     $('peer').textContent = s.id == null ? '–' : s.id + ' (grupo de ' + s.n + ')';
-    $('ordering').textContent = s.ordering === 'total' ? 'total (Lamport)' : s.ordering === 'none' ? 'nenhuma' : '–';
+    $('ordering').textContent = ({ lamport: 'total (Lamport, ACK explícito)', total: 'total (Lamport, ACK implícito)', none: 'nenhuma' })[s.ordering] || '–';
     $('ordering').className = 'v ' + (s.ordering === 'none' ? 'warn' : '');
     $('state').textContent = STATE[s.state] || s.state;
     $('delivered').textContent = s.delivered;
