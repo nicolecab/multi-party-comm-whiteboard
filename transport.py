@@ -49,23 +49,16 @@ class NetEm:
       self._raw(data, addr)
 
 
-class _Out:
-  __slots__ = ('next', 'unacked')
-
-  def __init__(self):
-    self.next = 1
-    self.unacked = {}
-
-
 class _In:
-  __slots__ = ('expected', 'buffer')
+  __slots__ = ('expected', 'buffer', 'nacked')
 
   def __init__(self):
     self.expected = 1
     self.buffer = {}
+    self.nacked = {}
 
 
-class ReliableTransport:
+class ReliableMulticast:
 
   def __init__(self, sock, on_receive):
     self.sock = sock
@@ -76,21 +69,27 @@ class ReliableTransport:
     self.session = None
     self.me = None
     self.addrs = []
-    self.out = {}
+    self.dests = []
+    self.next = 1
+    self.history = {}
+    self.acked = {}
     self.inp = {}
     self.future = []
     self.rto = RTO_MIN
-    self.stats = {'sent': 0, 'retransmitted': 0, 'received': 0, 'duplicates': 0, 'acks': 0}
+    self.stats = {'sent': 0, 'datagrams': 0, 'retransmitted': 0, 'nacks_sent': 0, 'nack_retransmitted': 0,
+                  'received': 0, 'duplicates': 0, 'out_of_order': 0, 'acks': 0}
     threading.Thread(target=self._recv_loop, daemon=True, name='udp-recv').start()
-    threading.Thread(target=self._retx_loop, daemon=True, name='udp-retx').start()
+    threading.Thread(target=self._timer_loop, daemon=True, name='udp-timer').start()
 
   def start_session(self, session, me, addrs, delay_ms=0, jitter_ms=0, loss=0.0):
     self.net.configure(delay_ms, jitter_ms, loss)
     rtt = 2 * (delay_ms + jitter_ms) / 1000.0
     with self.lock:
       self.session, self.me, self.addrs = session, me, [tuple(a) for a in addrs]
-      self.out = {i: _Out() for i in range(len(addrs)) if i != me}
-      self.inp = {i: _In() for i in range(len(addrs)) if i != me}
+      self.dests = [i for i in range(len(addrs)) if i != me]
+      self.next, self.history = 1, {}
+      self.acked = {i: 0 for i in self.dests}
+      self.inp = {i: _In() for i in self.dests}
       self.rto = max(RTO_MIN, rtt + 0.05)
       for k in self.stats:
         self.stats[k] = 0
@@ -100,45 +99,62 @@ class ReliableTransport:
 
   def abort_session(self):
     with self.lock:
-      self.out, self.inp = {}, {}
-
-  def send(self, dest, body):
-    with self.lock:
-      o = self.out.get(dest)
-      if o is None:
-        return
-      seq, o.next = o.next, o.next + 1
-      data = json.dumps({'s': self.session, 'f': self.me, 'k': 'D', 'q': seq, 'b': body},
-                        separators=(',', ':')).encode()
-      if len(data) > MAX_UDP_PAYLOAD:
-        raise ValueError('mensagem grande demais para um datagrama (%d bytes)' % len(data))
-      o.unacked[seq] = [data, time.monotonic(), self.rto, 0]
-      addr = self.addrs[dest]
-      self.stats['sent'] += 1
-    self.net.sendto(data, addr)
+      self.dests, self.history, self.acked, self.inp = [], {}, {}, {}
 
   def broadcast(self, body):
-    for dest in list(self.out):
-      self.send(dest, body)
+    with self.lock:
+      if not self.dests:
+        return
+      seq, self.next = self.next, self.next + 1
+      data = self._encode({'k': 'D', 'q': seq, 'b': body})
+      if len(data) > MAX_UDP_PAYLOAD:
+        raise ValueError('mensagem grande demais para um datagrama (%d bytes)' % len(data))
+      self.history[seq] = [data, time.monotonic(), self.rto, 0]
+      out = [self.addrs[d] for d in self.dests]
+      self.stats['sent'] += 1
+      self.stats['datagrams'] += len(out)
+    for addr in out:
+      self.net.sendto(data, addr)
 
   def unacked_count(self):
     with self.lock:
-      return sum(len(o.unacked) for o in self.out.values())
+      return len(self.history)
 
-  def _retx_loop(self):
+  def _encode(self, pkt):
+    pkt['s'], pkt['f'] = self.session, self.me
+    return json.dumps(pkt, separators=(',', ':')).encode()
+
+  def _missing(self, i, upto, now):
+    miss = []
+    for q in range(i.expected, upto):
+      if q not in i.buffer and now - i.nacked.get(q, -1e9) > self.rto:
+        i.nacked[q] = now
+        miss.append(q)
+        if len(miss) >= 256:
+          break
+    return miss
+
+  def _timer_loop(self):
     while True:
       time.sleep(0.05)
       now, todo = time.monotonic(), []
       with self.lock:
-        for dest, o in self.out.items():
-          for item in o.unacked.values():
-            if now - item[1] > item[2]:
-              item[1] = now
-              item[3] += 1
-              if item[3] >= 3:
-                item[2] = min(item[2] * 2, 3.0)
-              todo.append((item[0], self.addrs[dest]))
+        for seq, item in self.history.items():
+          if now - item[1] > item[2]:
+            item[1] = now
+            item[3] += 1
+            if item[3] >= 3:
+              item[2] = min(item[2] * 2, 3.0)
+            for d in self.dests:
+              if self.acked[d] < seq:
+                todo.append((item[0], self.addrs[d]))
         self.stats['retransmitted'] += len(todo)
+        for src, i in self.inp.items():
+          if i.buffer:
+            miss = self._missing(i, max(i.buffer), now)
+            if miss:
+              self.stats['nacks_sent'] += 1
+              todo.append((self._encode({'k': 'N', 'm': miss}), self.addrs[src]))
       for data, addr in todo:
         self.net.sendto(data, addr)
 
@@ -160,7 +176,7 @@ class ReliableTransport:
       self._handle_locked(pkt)
 
   def _handle_locked(self, pkt):
-    deliver, ack = [], None
+    deliver, out = [], []
     with self.lock:
       if self.session is None or pkt['s'] > self.session:
         if len(self.future) < 100000:
@@ -168,29 +184,48 @@ class ReliableTransport:
         return
       if pkt['s'] < self.session:
         return
-      src, sess = pkt['f'], self.session
-      if pkt.get('k') == 'A':
-        o = self.out.get(src)
+      src, sess, kind = pkt['f'], self.session, pkt.get('k')
+      if src not in self.acked:
+        return
+      if kind == 'A':
         a = pkt.get('a')
-        if o is not None and isinstance(a, int):
-          for q in [q for q in o.unacked if q <= a]:
-            del o.unacked[q]
+        if isinstance(a, int) and a > self.acked[src]:
+          self.acked[src] = a
+          stable = min(self.acked.values())
+          for q in [q for q in self.history if q <= stable]:
+            del self.history[q]
         return
-      i = self.inp.get(src)
-      q = pkt.get('q')
-      if i is None or not isinstance(q, int) or q < 1:
-        return
-      self.stats['received'] += 1
-      if q < i.expected or q in i.buffer:
-        self.stats['duplicates'] += 1
-      else:
-        i.buffer[q] = pkt.get('b')
-        while i.expected in i.buffer:
-          deliver.append(i.buffer.pop(i.expected))
-          i.expected += 1
-      ack = (json.dumps({'s': self.session, 'f': self.me, 'k': 'A', 'a': i.expected - 1},
-                        separators=(',', ':')).encode(), self.addrs[src])
-      self.stats['acks'] += 1
-    self.net.sendto(*ack)
+      if kind == 'N':
+        m = pkt.get('m')
+        if isinstance(m, list):
+          for q in m[:256]:
+            item = self.history.get(q) if isinstance(q, int) else None
+            if item is not None and self.acked[src] < q:
+              out.append((item[0], self.addrs[src]))
+          self.stats['nack_retransmitted'] += len(out)
+      elif kind == 'D':
+        i, q = self.inp[src], pkt.get('q')
+        if not isinstance(q, int) or q < 1:
+          return
+        self.stats['received'] += 1
+        if q < i.expected or q in i.buffer:
+          self.stats['duplicates'] += 1
+        else:
+          i.buffer[q] = pkt.get('b')
+          if q != i.expected:
+            self.stats['out_of_order'] += 1
+          while i.expected in i.buffer:
+            deliver.append(i.buffer.pop(i.expected))
+            i.nacked.pop(i.expected, None)
+            i.expected += 1
+          if i.buffer:
+            miss = self._missing(i, max(i.buffer), time.monotonic())
+            if miss:
+              self.stats['nacks_sent'] += 1
+              out.append((self._encode({'k': 'N', 'm': miss}), self.addrs[src]))
+        out.append((self._encode({'k': 'A', 'a': i.expected - 1}), self.addrs[src]))
+        self.stats['acks'] += 1
+    for data, addr in out:
+      self.net.sendto(data, addr)
     for body in deliver:
       self.on_receive(sess, src, body)

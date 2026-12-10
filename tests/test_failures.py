@@ -30,7 +30,7 @@ class FailureTest(Cluster):
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout).stdout
 
   def test_1_crash_blocks_others_abort_releases_them(self):
-    self.start({'ordering': 'total', 'mode': 'bots', 'n_ops': 400, 'jitter_ms': 20})
+    self.start({'ordering': 'lamport', 'mode': 'bots', 'n_ops': 400, 'jitter_ms': 20})
     time.sleep(1.0)
     self.procs[1 + 3].kill()
     self.procs[1 + 3].wait()
@@ -53,14 +53,14 @@ class FailureTest(Cluster):
       self.assertEqual(self.status(i)['unacked'], 0, 'abort deve parar as retransmissões')
 
   def test_2_next_session_skips_dead_peer(self):
-    out = self.coordinator('--ordering', 'total', '--ops', '30', '--jitter', '30', '--timeout', '60')
+    out = self.coordinator('--ordering', 'lamport', '--ops', '30', '--jitter', '30', '--timeout', '60')
     self.assertIn('não responde', out)
     self.assertIn('réplicas CONSISTENTES', out)
     self.assertEqual(out.count('Received log from peer'), 3)
 
   def test_3_coordinator_aborts_when_a_peer_dies_mid_session(self):
     proc = subprocess.Popen([sys.executable, '-u', 'comparisonServer.py', '--batch', '--groupmngr-port', str(self.BASE),
-                             '--port', str(free_port()), '--ordering', 'total', '--ops', '500', '--timeout', '6',
+                             '--port', str(free_port()), '--ordering', 'lamport', '--ops', '500', '--timeout', '6',
                              '--no-images', '--out', os.path.join(ROOT, 'results', 'tests')],
                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     time.sleep(2.0)
@@ -80,11 +80,11 @@ class FailureTest(Cluster):
     import test_integration
     old_n, test_integration.N = test_integration.N, 2
     try:
-      self.start({'ordering': 'total', 'mode': 'interactive'})
+      self.start({'ordering': 'lamport', 'mode': 'interactive'})
     finally:
       test_integration.N = old_n
     self.assertEqual(self.status(0)['state'], 'running')
-    out = self.coordinator('--ordering', 'total', '--ops', '20', '--timeout', '60')
+    out = self.coordinator('--ordering', 'lamport', '--ops', '20', '--timeout', '60')
     self.assertIn('preso na sessão', out)
     self.assertIn('réplicas CONSISTENTES', out)
     self.assertEqual(out.count('Received log from peer'), 2)

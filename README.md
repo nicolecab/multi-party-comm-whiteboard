@@ -2,7 +2,7 @@
 
 Este trabalho parte do *template* **MPComm** (comunicação multiparte por UDP, sem coordenação) e dá significado às mensagens: os processos mantêm, cada um, uma **réplica de um quadro branco (whiteboard) compartilhado**, e as mensagens multicast levam as **operações de desenho** (trechos de traço, borracha, limpar). Várias pessoas desenham ao mesmo tempo, cada uma na interface web do seu processo, e todos os quadros precisam terminar iguais.
 
-Isso só funciona se **todas as réplicas aplicarem as operações na mesma ordem**. Por isso o sistema implementa um **multicast totalmente ordenado com relógios lógicos de Lamport**, sobre uma camada de **canais confiáveis e FIFO sobre UDP**. Um coordenador de experimentos compara as réplicas ao fim de cada sessão e mostra o que acontece com e sem ordenação.
+Isso só funciona se **todas as réplicas aplicarem as operações na mesma ordem**. Por isso o sistema implementa um **multicast totalmente ordenado com relógios lógicos de Lamport**, em duas variantes (ACK explícito, a padrão, e ACK implícito), sobre uma camada de **multicast confiável e FIFO sobre UDP** com buffer de histórico, ACKs e NACKs. Um coordenador de experimentos compara as réplicas ao fim de cada sessão e mostra o que acontece com e sem ordenação.
 
 ![Interface web de um processo](docs/img/ui.png)
 
@@ -55,7 +55,7 @@ flowchart LR
     direction TB
     W["webui.py<br/>HTTP + SSE"]
     O["ordering.py<br/>ordenação total (Lamport)"]
-    T["transport.py<br/>canais confiáveis e FIFO"]
+    T["transport.py<br/>multicast confiável e FIFO"]
     A["whiteboard.py<br/>réplica do quadro"]
     W -->|"operação do usuário"| O
     O <--> T
@@ -63,7 +63,7 @@ flowchart LR
     A -->|"operação entregue"| W
   end
   B <-->|"POST /op<br/>GET /events"| W
-  T <-->|"UDP: dados e ACKs"| X["outros pares<br/>(mesma estrutura)"]
+  T <-->|"UDP: dados, ACKs e NACKs"| X["outros pares<br/>(mesma estrutura)"]
   subgraph S["Instância dos servidores"]
     GM["GroupMngr.py<br/>gerenciador de grupo"]
     CS["comparisonServer.py<br/>coordenador + comparação"]
@@ -79,8 +79,8 @@ Cada processo par é organizado em **camadas**, cada uma com uma responsabilidad
 |---|---|---|---|
 | Interface | [`webui.py`](webui.py), [`static/`](static/) | página do whiteboard; ponte navegador ↔ processo | — |
 | Aplicação | [`whiteboard.py`](whiteboard.py) | réplica do quadro: valida e aplica operações | entrega na mesma ordem em todos |
-| Ordenação | [`ordering.py`](ordering.py) | multicast **totalmente ordenado** (ou sem ordenação, para comparar) | canais confiáveis e FIFO |
-| Transporte | [`transport.py`](transport.py) | canais ponto a ponto **confiáveis e FIFO** | UDP (pode perder, duplicar, reordenar) |
+| Ordenação | [`ordering.py`](ordering.py) | multicast **totalmente ordenado** (ou sem ordenação, para comparar) | multicast confiável e FIFO |
+| Transporte | [`transport.py`](transport.py) | multicast **confiável e FIFO** para o grupo | UDP (pode perder, duplicar, reordenar) |
 
 Os demais arquivos:
 
@@ -103,14 +103,18 @@ Os demais arquivos:
 
 ## 3. Protocolos
 
-### 3.1 Transporte: canais confiáveis e FIFO sobre UDP ([`transport.py`](transport.py))
+### 3.1 Transporte: multicast confiável e FIFO sobre UDP ([`transport.py`](transport.py))
 
-O algoritmo de ordenação total pressupõe que toda mensagem chega, uma única vez, e na ordem em que foi enviada por cada origem. O UDP não garante nada disso, então cada par (origem → destino) tem um canal com:
+O algoritmo de ordenação total pressupõe que toda mensagem enviada ao grupo chega a cada membro uma única vez e na ordem em que foi enviada por cada origem. O UDP não garante nada disso. Havia duas formas de obter essa base: abrir conexões TCP ponto a ponto entre todos os membros, ou construir uma camada de tratamento de mensagens (*message-handling*) sobre um multicast não confiável. Este trabalho usa a segunda. Ela mantém o UDP do template e a emulação de perda e atraso (descrita no fim desta seção), e deixa visíveis os mecanismos (sequência, buffer de histórico, ACK, NACK) que o TCP esconderia.
 
-- **número de sequência** por destino (1, 2, 3, …) em cada datagrama de dados;
-- **entrega em ordem**: mensagens adiantadas ficam num buffer até a lacuna ser preenchida; duplicatas são descartadas;
-- **ACK cumulativo** ("recebi tudo até *q*") a cada datagrama recebido (inclusive duplicatas, caso o ACK anterior tenha se perdido);
-- **retransmissão** do que não foi confirmado após um *timeout* (RTO), ajustado ao atraso configurado; a partir da 3ª tentativa o timeout dobra a cada vez (até 3 s), para que um destino que morreu não receba uma enxurrada de pacotes.
+O multicast é emulado: o mesmo datagrama é enviado a cada membro do grupo, e cada cópia pode se perder ou atrasar de forma independente (IP multicast não costuma estar disponível entre regiões da nuvem nem entre contêineres). A camada separa o **recebimento** da **entrega** à camada de cima:
+
+- **Número de sequência por remetente.** Cada mensagem multicast recebe o próximo número da sequência do remetente (1, 2, 3, …), o mesmo para todos os destinos.
+- **Buffer de histórico.** O remetente guarda cada mensagem até receber o ACK de **todos** os destinatários; só então ela é descartada.
+- **ACK cumulativo.** A cada datagrama de dados, o receptor responde ao remetente "recebi tudo até *q*" (inclusive para duplicatas, caso o ACK anterior tenha se perdido).
+- **NACK em lacunas.** Se chega um número maior que o esperado, o receptor percebe que perdeu mensagens e envia ao remetente um **NACK** com os números que faltam; o remetente as reenvia a partir do buffer de histórico, só para quem pediu. O NACK é repetido enquanto a lacuna persistir.
+- **Entrega FIFO.** Mensagens que chegam adiantadas ficam retidas até as anteriores do mesmo remetente chegarem: se P1 enviou m1 e depois m2 e P3 recebeu m2 primeiro, m2 só é entregue depois de m1. Duplicatas são descartadas.
+- **Retransmissão por timeout**, como reserva: se a *última* mensagem de um remetente se perde, não há mensagem posterior para revelar a lacuna, então o remetente a reenvia a quem ainda não confirmou depois de um *timeout* (RTO) ajustado ao atraso configurado. A partir da 3ª tentativa o timeout dobra a cada vez (até 3 s), para que um destino que morreu não receba uma enxurrada de pacotes.
 
 Todo datagrama carrega o **número da sessão**. Pacotes de uma sessão que este processo ainda não iniciou (outro par recebeu o sinal de início antes) ficam guardados e são processados no início; pacotes de sessões antigas são descartados. Isso substitui o *handshake* do template, que tinha uma condição de corrida (mensagens de dados podiam chegar antes do fim do handshake e ser interpretadas como controle).
 
@@ -119,25 +123,50 @@ Formato (JSON):
 ```text
 dados: {"s": sessão, "f": id_origem, "k": "D", "q": seq, "b": corpo}
 ack:   {"s": sessão, "f": id_origem, "k": "A", "a": maior_seq_recebido_em_ordem}
+nack:  {"s": sessão, "f": id_origem, "k": "N", "m": [seqs_que_faltam]}
 ```
+
+Canais confiáveis e FIFO só garantem a entrega se o **remetente não cair** no meio de um multicast. Se ele cai depois de a mensagem chegar a apenas parte do grupo, nenhum mecanismo desta camada a faz chegar aos demais. A seção 4 descreve o que acontece nesse caso, e a seção 8, o que seria preciso para tratá-lo.
 
 **Emulação de rede.** Para reproduzir numa máquina só o que acontece com processos em regiões diferentes da nuvem, a classe `NetEm` pode atrasar cada datagrama de saída (atraso base + *jitter* uniforme) e descartar uma fração deles. Com *jitter*, mensagens de origens diferentes chegam em ordens diferentes em cada destino.
 
-### 3.2 Ordenação total com relógios de Lamport ([`ordering.py`](ordering.py))
+### 3.2 Ordenação total com relógios de Lamport e ACK explícito ([`ordering.py`](ordering.py), classe `LamportOrdering`, modo `lamport`)
 
-Algoritmo de multicast totalmente ordenado (Tanenbaum & van Steen, §6.2), sobre os canais da camada anterior:
+Algoritmo de multicast totalmente ordenado (Tanenbaum & van Steen, §6.2), sobre o multicast confiável e FIFO da camada anterior. É o modo padrão.
 
-1. Cada processo *i* mantém um relógio lógico *Lᵢ*.
-2. **Envio**: *Lᵢ ← Lᵢ + 1*; a mensagem recebe o carimbo *(Lᵢ, i)* e vai para todos os processos, inclusive o próprio.
-3. **Recepção** de qualquer mensagem com carimbo *t*: *Lᵢ ← max(Lᵢ, t) + 1*. Mensagens de dados entram numa **fila de espera** (*hold-back queue*) ordenada pelo carimbo *(L, id)*; o id do processo desempata, então a ordem é **total**.
-4. Ao receber dados, o processo envia um **ACK** carimbado para todos.
-5. **Entrega**: a mensagem *m* no topo da fila é entregue à aplicação quando, de **cada** outro processo *q*, já chegou alguma mensagem (dados ou ACK) com carimbo **maior** que o de *m*.
+1. **Envio com timestamp.** O processo *Pᵢ* incrementa seu relógio lógico (*Lᵢ ← Lᵢ + 1*) e envia a mensagem *mᵢ* em multicast para todos os processos, **inclusive para si mesmo**, com o timestamp *(Lᵢ, i)*. O id do processo desempata timestamps iguais, então a ordem é **total**.
+2. **Enfileiramento ordenado e ACK.** Ao receber uma mensagem com timestamp *t*, o processo *Pⱼ* ajusta o relógio pela regra de Lamport (*Lⱼ ← max(Lⱼ, t) + 1*) e a insere na sua fila local *queue_j*, ordenada por timestamp. Se for uma mensagem de dados, *Pⱼ* incrementa o relógio e envia em multicast um **ACK** para todos os demais processos (e também o insere na própria fila). Pelas regras de Lamport, o timestamp do ACK é sempre maior que o da mensagem confirmada. Todo processo confirma toda mensagem de dados, inclusive as próprias.
+3. **Condição de entrega.** *Pⱼ* só remove *mᵢ* da fila e a entrega à aplicação quando, ao mesmo tempo:
+   - (a) *mᵢ* está no topo da fila: é a mensagem de dados de menor timestamp; ACKs não são entregues à aplicação.
+   - (b) para **cada** processo *Pₖ* do grupo, inclusive o próprio *Pⱼ* e o remetente *Pᵢ*, existe na fila uma mensagem de *Pₖ* (ACK ou dados) com timestamp **maior** que o de *mᵢ*.
 
-Por que a regra 5 é segura: os canais são FIFO e os carimbos de cada processo crescem; se já chegou de *q* algo com carimbo maior que o de *m*, nada que *q* enviar depois pode ter carimbo menor. Logo nenhuma mensagem que deveria vir antes de *m* ainda está a caminho, e todos os processos entregam *m* na mesma posição.
+Por que a condição (b) é segura: os canais são FIFO e os timestamps de cada processo crescem. Se já chegou de *Pₖ* algo com timestamp maior que o de *mᵢ*, nada que *Pₖ* enviar depois pode ter timestamp menor. Logo nenhuma mensagem que deveria vir antes de *mᵢ* ainda está a caminho, e todos os processos entregam *mᵢ* na mesma posição. E a condição sempre acaba satisfeita (vivacidade): cada processo *Pₖ* confirma *mᵢ* com um ACK de timestamp maior.
 
-**Otimização implementada (ACK implícito).** O ACK do passo 4 só é enviado se o processo ainda não mandou para o grupo nenhuma mensagem com carimbo maior que o da mensagem recebida — se já mandou, essa mensagem anterior cumpre o papel de ACK. Quando várias pessoas desenham ao mesmo tempo, os próprios traços servem de confirmação: nos experimentos, cerca de **85% dos ACKs foram evitados** (ex.: 64 ACKs enviados contra 389 evitados num processo).
+**Limpeza da fila.** Os ACKs ficam na fila como evidência para a condição (b), mas não podem se acumular para sempre. Um ACK só é removido quando já existe na fila uma mensagem **mais nova do mesmo processo**, que o substitui como evidência. Remover simplesmente os ACKs que chegam ao topo da fila parece inofensivo, mas não é. O ACK de *Pₖ* para *mᵢ* pode chegar antes da própria *mᵢ*, porque vem por outro canal. Se ele for descartado nesse intervalo, *mᵢ* nunca mais encontra evidência de *Pₖ* e fica presa na fila. Os testes encontraram exatamente essa falha (seção 7.3). Com a regra adotada, sobra na fila no máximo um ACK por processo.
 
-Exemplo com dois processos enviando ao mesmo tempo (carimbos *(L, id)*; o processo 2 só confirma):
+Exemplo com dois processos: P0 envia *m* (timestamps *(L, id)*).
+
+```mermaid
+sequenceDiagram
+  participant P0
+  participant P1
+  Note over P0: L=1 · envia m (1,0) a todos, inclusive a si
+  P0->>P1: m (1,0)
+  Note over P0: recebe a própria m: L=2, fila [m]<br/>L=3 · envia ACK (3,0)
+  Note over P1: recebe m: L=2, fila [m]<br/>L=3 · envia ACK (3,1)
+  P0->>P1: ACK (3,0)
+  P1->>P0: ACK (3,1)
+  Note over P0: fila [m (1,0), ACK (3,0), ACK (3,1)]<br/>m no topo; de P0 e de P1 há algo > (1,0) → entrega m
+  Note over P1: fila [m (1,0), ACK (3,1), ACK (3,0)] → entrega m
+```
+
+### 3.3 Variante com ACK implícito (classe `TotalOrdering`, modo `total`)
+
+Mesmo algoritmo, com duas diferenças. Primeiro, a evidência da condição (b) fica guardada só como "maior timestamp já recebido de cada processo", em vez de os ACKs ficarem na fila. Segundo, o ACK do passo 2 é omitido quando dispensável:
+
+**ACK implícito.** O ACK só é enviado se o processo ainda não mandou para o grupo nenhuma mensagem com timestamp maior que o da mensagem recebida — se já mandou, essa mensagem anterior cumpre o papel de ACK. Quando várias pessoas desenham ao mesmo tempo, os próprios traços servem de confirmação: nos experimentos, cerca de **85% dos ACKs foram evitados** (ex.: 64 ACKs enviados contra 389 evitados num processo).
+
+Exemplo com dois processos enviando ao mesmo tempo (timestamps *(L, id)*; o processo 2 só confirma):
 
 ```mermaid
 sequenceDiagram
@@ -161,9 +190,11 @@ sequenceDiagram
   Note over P0,P2: A (1,0) é entregue quando há de P1 e de P2 algo maior que (1,0)<br/>B (1,1) só quando chega de P0 algo maior que (1,1), ou seja, o ACK (3,0)<br/>Resultado: todos entregam A e depois B
 ```
 
-O modo `none` (classe `NoOrdering`) entrega cada mensagem assim que chega — é o comportamento do template, mantido para comparação. Ele ainda usa os canais FIFO confiáveis, de modo que a única diferença medida nos experimentos é a ordenação.
+Os dois modos produzem uma ordem total; o explícito segue o algoritmo ao pé da letra, e o implícito troca menos mensagens.
 
-### 3.3 Aplicação: o whiteboard como máquina de estados replicada ([`whiteboard.py`](whiteboard.py))
+O modo `none` (classe `NoOrdering`) entrega cada mensagem assim que chega — é o comportamento do template, mantido para comparação. Ele ainda usa o multicast confiável e FIFO, de modo que a única diferença medida nos experimentos é a ordenação.
+
+### 3.4 Aplicação: o whiteboard como máquina de estados replicada ([`whiteboard.py`](whiteboard.py))
 
 Operações (mesmo formato do `paint.js` original, simplificado):
 
@@ -214,6 +245,8 @@ O fim de sessão também é resolvido pelo protocolo: o marcador `end` é uma me
 
 **Se um processo falha.** Com ordenação total, um processo que cai bloqueia a entrega em todos os outros (falta a confirmação dele). A interface mostra isso no campo *Na fila de espera* ("esperando o processo 2"). O coordenador percebe — o processo não responde ao fim da sessão, ou os logs não chegam dentro do prazo (`--timeout`) — e manda `abort` aos demais, que descartam a sessão e param de retransmitir para o processo morto. Antes de cada sessão, o coordenador consulta todos os pares registrados: os que não respondem saem do grupo, e os que ficaram presos numa sessão antiga (por exemplo, porque o coordenador anterior caiu) são abortados.
 
+**Se o remetente cai no meio de um multicast.** A mensagem pode ter chegado a só parte do grupo. Mesmo assim, a ordem total não é violada: nenhum processo entrega uma mensagem sem uma evidência posterior de **todos** os processos, inclusive do remetente que caiu, e quem não recebeu a mensagem também não confirma as seguintes dele. O pior que pode acontecer é um processo ter entregado algumas mensagens a mais que outro antes de todos pararem: as sequências entregues são sempre **prefixos** umas das outras (verificado nos testes, seção 7.3). Para que a sessão *continuasse* sem o processo morto, com todos entregando as mesmas mensagens, seria preciso sincronia virtual (seção 8).
+
 ---
 
 ## 5. O que mudou em relação aos códigos base
@@ -222,8 +255,8 @@ O fim de sessão também é resolvido pelo protocolo: o marcador `end` é uma me
 
 - Mensagens com significado (operações de um whiteboard) e processos com papel definido (réplicas de uma máquina de estados).
 - Arquitetura em camadas (transporte → ordenação → aplicação → interface), em vez de um único script com variáveis globais.
-- Entrega confiável e FIFO sobre UDP (sequência, ACK cumulativo, retransmissão); o template supunha que nenhuma mensagem se perdia.
-- Ordenação total com relógios de Lamport, com ACK implícito para reduzir tráfego; o modo sem ordenação continua disponível.
+- Multicast confiável e FIFO sobre UDP (sequência por remetente, buffer de histórico até o ACK de todos, NACK em lacunas, retransmissão por timeout); o template supunha que nenhuma mensagem se perdia.
+- Ordenação total com relógios de Lamport em duas variantes: ACK explícito (todo processo confirma toda mensagem, e os ACKs ficam na fila) e ACK implícito (menos tráfego). O modo sem ordenação continua disponível.
 - `pickle` substituído por **JSON** (desserializar `pickle` vindo da rede permite execução remota de código) e mensagens TCP com **framing** (o template fazia um único `recv(32768)`, o que truncava logs grandes).
 - O mesmo socket UDP envia e recebe, então a porta de origem é a porta registrada.
 - `GroupMngr`: identifica pares por (IP, porta), permitindo vários pares numa mesma máquina; não duplica registros; implementa `unregister` (chamado na saída do par); responde a toda requisição, inclusive inválidas.
@@ -257,7 +290,7 @@ python run_local.py -n 3
 Sobe o gerenciador de grupo, 3 pares e o coordenador interativo. Os pares atendem em `http://127.0.0.1:8000/`, `:8001/` e `:8002/` — abra cada um numa janela. No coordenador:
 
 ```text
-Ordenação: t=total (Lamport), n=nenhuma, 0=encerrar [t/n/0] (padrão t)=> t
+Ordenação: l=total (Lamport, ACK explícito), t=total (Lamport, ACK implícito), n=nenhuma, 0=encerrar [l/t/n/0] (padrão l)=> l
 Modo: b=bots (automático), i=interativo (navegador) [b/i] (padrão i)=> i
 Jitter de rede emulado em ms (padrão 0)=> 100
 ...
@@ -266,14 +299,15 @@ Sessão interativa em andamento. Pressione Enter para encerrar...
 
 Desenhe nas janelas e, ao terminar, tecle Enter: o coordenador recebe os logs e diz se as réplicas ficaram consistentes. Repita com `n` para ver o quadro divergir, e responda `0` para encerrar tudo. Os processos são numerados pela ordem de endereço e porta (o de `:8000` é o processo 0).
 
-Experimento automático (sem navegador), comparando os dois modos e varrendo o jitter:
+Experimento automático (sem navegador), comparando os modos e varrendo o jitter:
 
 ```bash
-python run_local.py -n 4 -- --batch --ops 150 --jitter-list 0,30,100,200
-python run_local.py -n 4 -- --batch --ordering total --jitter 100 --loss 0.15   # com perda de pacotes
+python run_local.py -n 4 -- --batch --ops 150 --jitter-list 0,30,100,200                  # nenhuma × lamport
+python run_local.py -n 4 -- --batch --ordering all --ops 150 --jitter-list 0,30,100,200   # nenhuma × total × lamport
+python run_local.py -n 4 -- --batch --ordering lamport --jitter 100 --loss 0.15           # com perda de pacotes
 ```
 
-Opções úteis do coordenador (`python comparisonServer.py --help`): `--ordering total|none|both`, `--mode bots|interactive`, `--ops`, `--delay`, `--jitter`, `--jitter-list`, `--loss`, `--eraser`, `--clear`, `--seed`, `--runs`. Resultados (imagens e `summary.json`) em `results/<sessão>/`; logs dos processos em `logs/`.
+Opções úteis do coordenador (`python comparisonServer.py --help`): `--ordering lamport|total|none|both|all` (`both` = nenhuma e lamport; `all` = as três), `--mode bots|interactive`, `--ops`, `--delay`, `--jitter`, `--jitter-list`, `--loss`, `--eraser`, `--clear`, `--seed`, `--runs`. Resultados (imagens e `summary.json`) em `results/<sessão>/`; logs dos processos em `logs/`.
 
 ### 6.2 Numa rede local (vários computadores)
 
@@ -308,27 +342,31 @@ O ambiente Docker com duas "regiões" está descrito na seção 7.1.
 
 ## 7. Experimentos e resultados
 
-Configuração: 4 pares numa mesma máquina, 150 operações por par (≈ 600 entregas por réplica), intervalos aleatórios de 10–100 ms entre operações (como no template), 25% dos traços com borracha, 3% de chance de "Limpar" por traço; jitter emulado uniforme em [0, J] por datagrama.
+Configuração: 4 pares numa mesma máquina, os três modos de ordenação, 150 operações por par (≈ 600 entregas por réplica), intervalos aleatórios de 10–100 ms entre operações (como no template), 25% dos traços com borracha, 3% de chance de "Limpar" por traço; jitter emulado uniforme em [0, J] por datagrama.
 
 | ordenação | jitter J (ms) | rodadas fora de ordem | pares trocados | estados finais distintos | pixels divergentes | latência média (ms) | latência p95 (ms) |
 |---|---|---|---|---|---|---|---|
-| nenhuma | 0 | 20 | 0,00% | **3** | 0,00% | 0,2 | 0,3 |
+| nenhuma | 0 | 23 | 0,00% | **4** | 0,00% | 0,2 | 0,3 |
 | **total** | 0 | 0 | 0,00% | **1** | 0,00% | 0,5 | 0,7 |
-| nenhuma | 30 | 542 | 0,19% | **4** | 0,24% | 0,1 | 0,3 |
-| **total** | 30 | 0 | 0,00% | **1** | 0,00% | 36,2 | 53,6 |
-| nenhuma | 100 | 596 | 0,60% | **4** | 0,85% | 0,2 | 0,3 |
-| **total** | 100 | 0 | 0,00% | **1** | 0,00% | 103,0 | 158,4 |
-| nenhuma | 200 | 600 | 1,19% | **4** | 0,68% | 0,1 | 0,2 |
-| **total** | 200 | 0 | 0,00% | **1** | 0,00% | 193,8 | 281,6 |
+| **lamport** | 0 | 0 | 0,00% | **1** | 0,00% | 0,4 | 0,6 |
+| nenhuma | 30 | 534 | 0,18% | **4** | 0,03% | 0,1 | 0,2 |
+| **total** | 30 | 0 | 0,00% | **1** | 0,00% | 34,9 | 53,5 |
+| **lamport** | 30 | 0 | 0,00% | **1** | 0,00% | 33,0 | 51,1 |
+| nenhuma | 100 | 600 | 0,59% | **4** | 0,50% | 0,2 | 0,3 |
+| **total** | 100 | 0 | 0,00% | **1** | 0,00% | 100,8 | 156,8 |
+| **lamport** | 100 | 0 | 0,00% | **1** | 0,00% | 91,6 | 131,3 |
+| nenhuma | 200 | 594 | 1,18% | **4** | 0,64% | 0,1 | 0,1 |
+| **total** | 200 | 0 | 0,00% | **1** | 0,00% | 191,3 | 296,1 |
+| **lamport** | 200 | 0 | 0,00% | **1** | 0,00% | 180,1 | 236,7 |
 
-Com perda de datagramas a ordenação total também mantém as réplicas idênticas:
+Com perda de datagramas, a ordenação total (modo `lamport`) também mantém as réplicas idênticas. A maior parte das recuperações é feita por NACK:
 
-| cenário | pares | entregas por réplica | retransmissões por processo | estados finais distintos | latência média / p95 (ms) |
-|---|---|---|---|---|---|
-| 15% de perda, jitter 100 ms | 4 | 604 | 287 a 539 | **1** | 470 / 2.073 |
-| 10% de perda, jitter 100 ms (carga) | 8 | 2.408 | 1.182 a 1.610 | **1** | 426 / 827 |
+| cenário | pares | entregas por réplica | reenvios por NACK, por processo | reenvios por timeout, por processo | estados finais distintos | latência média / p95 (ms) |
+|---|---|---|---|---|---|---|
+| 15% de perda, jitter 100 ms | 4 | 604 | 1.143 a 1.240 | 595 a 823 | **1** | 299 / 559 |
+| 10% de perda, jitter 100 ms (carga) | 8 | 2.408 | 11.546 a 11.740 | 3.926 a 4.689 | **1** | 325 / 557 |
 
-Com perda, a latência sobe bastante: cada operação precisa chegar a todos e ser confirmada por todos, e como os canais são FIFO, um datagrama perdido segura os seguintes daquela origem até ser retransmitido (*head-of-line blocking*). Quanto mais processos, maior a chance de alguma perda no caminho de cada entrega.
+Com perda, a latência sobe: cada operação precisa chegar a todos e ser confirmada por todos, e como a entrega é FIFO, um datagrama perdido segura os seguintes daquela origem até ser reenviado (*head-of-line blocking*). Quanto mais processos, maior a chance de alguma perda no caminho de cada entrega. O NACK encurta essa espera: o receptor pede a mensagem que falta assim que percebe a lacuna, sem esperar o timeout do remetente.
 
 Métricas:
 
@@ -340,8 +378,8 @@ Métricas:
 
 Leitura dos resultados:
 
-- **Sem ordenação, as réplicas divergem em todas as configurações — até com jitter 0** (3 ou 4 estados finais diferentes entre 4 réplicas). Cada processo entrega as próprias operações imediatamente e as dos outros só depois da rede, então cada um vê uma ordem diferente. Nem toda diferença de ordem vira diferença de pixel (traços que não se tocam comutam), mas basta uma borracha ou um "Limpar" no lugar errado.
-- **Com ordenação total, as réplicas são idênticas em todas as configurações**, inclusive com perda de pacotes.
+- **Sem ordenação, as réplicas divergem em todas as configurações — até com jitter 0** (4 estados finais diferentes entre 4 réplicas). Cada processo entrega as próprias operações imediatamente e as dos outros só depois da rede, então cada um vê uma ordem diferente. Nem toda diferença de ordem vira diferença de pixel (traços que não se tocam comutam), mas basta uma borracha ou um "Limpar" no lugar errado.
+- **Com ordenação total, nos dois modos (`lamport` e `total`), as réplicas são idênticas em todas as configurações**, inclusive com perda de pacotes.
 - **O custo é latência**: uma operação só é entregue depois que chegou a todos e todos responderam, cerca de uma ida e volta ao processo mais distante (≈ J com jitter uniforme). A prévia local esconde esse atraso de quem desenha.
 
 ### 7.1 Rede real entre contêineres, em duas "regiões"
@@ -359,16 +397,18 @@ docker compose -f docker/compose.yml down
 
 Duas rodadas de cada (150 operações por par, 755 entregas por réplica, sem nenhuma emulação no aplicativo):
 
-| ordenação | rodada | estados finais distintos (5 réplicas) | rodadas fora de ordem | pares trocados | pixels divergentes | retransmissões (região A / B) | latência média / p95 (ms) |
-|---|---|---|---|---|---|---|---|
-| nenhuma | 1 | **4** | 749 | 0,61% | 0,93% | 0 / 18–30 | 0,2 / 0,3 |
-| nenhuma | 2 | **5** | 751 | 0,57% | 0,56% | 0 / 26–40 | 0,2 / 0,3 |
-| **total** | 1 | **1** | 0 | 0,00% | 0,00% | 0–2 / 160–170 | 135 / 331 |
-| **total** | 2 | **1** | 0 | 0,00% | 0,00% | 0 / 134–154 | 128 / 332 |
+| ordenação | rodada | estados finais distintos (5 réplicas) | rodadas fora de ordem | pares trocados | pixels divergentes | reenvios por NACK (região A / B) | reenvios por timeout (região A / B) | latência média / p95 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| nenhuma | 1 | **5** | 751 | 0,36% | 0,36% | 0–2 / 50–58 | 0 / 0–1 | 0,1 / 0,2 |
+| nenhuma | 2 | **5** | 743 | 0,35% | 0,30% | 0–2 / 40–59 | 0 / 3–5 | 0,1 / 0,2 |
+| **total** | 1 | **1** | 0 | 0,00% | 0,00% | 6–11 / 509–527 | 0 / 5–8 | 86 / 180 |
+| **total** | 2 | **1** | 0 | 0,00% | 0,00% | 6–11 / 523–525 | 0 / 0–5 | 84 / 171 |
+| **lamport** | 1 | **1** | 0 | 0,00% | 0,00% | 265–271 / 1.684–1.718 | 0 / 3–53 | 92 / 255 |
+| **lamport** | 2 | **1** | 0 | 0,00% | 0,00% | 248–262 / 1.726–1.741 | 0 / 17–19 | 91 / 178 |
 
-Na primeira rodada sem ordenação, dois pares da região A terminaram iguais: entre eles a latência é baixa e as operações costumam chegar na mesma ordem. A divergência aparece entre regiões, exatamente o problema de escalabilidade geográfica que o template queria mostrar. As retransmissões aparecem só onde há perda (região B).
+Sem ordenação, as 5 réplicas terminaram com 5 estados diferentes nas duas rodadas. A divergência é maior entre regiões, exatamente o problema de escalabilidade geográfica que o template queria mostrar. Os reenvios se concentram na região B, onde há perda. Na região A também há alguns, embora lá não se perca nada: com jitter, os datagramas chegam fora de ordem, e o receptor pede por NACK uma mensagem que só estava atrasada. O reenvio é inútil, mas inofensivo, porque a cópia que chegar depois é descartada como duplicata. O modo `lamport` envia muito mais mensagens (todos os ACKs), então tem mais lacunas desse tipo.
 
-![Docker, sem ordenação: 5 réplicas, 4 estados](docs/img/docker-none.png)
+![Docker, sem ordenação: 5 réplicas, 5 estados](docs/img/docker-none.png)
 
 ### 7.2 Imagens
 
@@ -384,7 +424,7 @@ O mesmo, com pessoas (simuladas com Playwright) desenhando em três navegadores 
 
 ### 7.3 Testes automatizados
 
-A pasta [`tests/`](tests/) tem 38 testes (`unittest`, sem dependências; os de navegador precisam do Playwright e são pulados se ele não estiver instalado):
+A pasta [`tests/`](tests/) tem 51 testes (`unittest`, sem dependências; os de navegador precisam do Playwright e são pulados se ele não estiver instalado):
 
 ```bash
 python -m unittest discover -s tests -v                    # ~40 s
@@ -393,22 +433,24 @@ WB_BROWSER=firefox python -m unittest tests.test_e2e_browser   # chromium (padr�
 
 | Arquivo | O que verifica |
 |---|---|
-| [`test_ordering.py`](tests/test_ordering.py) | o algoritmo de Lamport numa **rede simulada** que sorteia a intercalação de envios e recepções (300 sementes, 2 a 6 processos): **acordo**, **ordem total**, **FIFO**, **causalidade** (o que um processo entregou antes de enviar *m* vem antes de *m* para todos) e **vivacidade** (nada fica preso na fila); que os ACKs implícitos economizam mensagens; e, como controle, que sem ordenação as ordens divergem |
-| [`test_transport.py`](tests/test_transport.py) | sockets UDP reais com **30% de perda** e jitter: cada mensagem chega uma vez e em ordem; mensagens que chegam antes do início da sessão ficam guardadas; pacotes de sessões antigas, duplicatas e lixo são ignorados; envio por várias threads |
+| [`test_ordering.py`](tests/test_ordering.py) | as duas variantes de Lamport numa **rede simulada** que sorteia a intercalação de envios e recepções (300 sementes, 2 a 6 processos): **acordo**, **ordem total**, **FIFO**, **causalidade** (o que um processo entregou antes de enviar *m* vem antes de *m* para todos), **vivacidade** (nada fica preso na fila) e entrega em ordem crescente de timestamp. Para o modo `lamport`, um **oráculo da especificação** confere as condições (a) e (b) da seção 3.2 contra a fila do processo **a cada entrega** (mais de 10 mil entregas); outros testes verificam que cada processo confirma cada mensagem exatamente uma vez e com timestamp maior, que um ACK que chega antes da mensagem que confirma não se perde, que a fila não cresce sem limite e que mensagens malformadas são ignoradas. **Queda do remetente no meio de um multicast** (a mensagem chega a só parte do grupo; 300 cenários): as sequências entregues pelos sobreviventes são sempre prefixos umas das outras (em 140 dos 300 cenários, eles param em pontos diferentes). E ainda: que os ACKs implícitos economizam mensagens e, como controle, que sem ordenação as ordens divergem |
+| [`test_transport.py`](tests/test_transport.py) | sockets UDP reais com **30% de perda** e jitter: cada mensagem chega uma vez e em ordem, e a recuperação usa NACKs; uma lacuna gera NACK com os números que faltam, repetido enquanto ela persistir, e as mensagens seguintes ficam retidas; o remetente responde ao NACK a partir do buffer de histórico e só esvazia o buffer com o ACK de **todos** os membros; perda da última mensagem recuperada por timeout; mensagens que chegam antes do início da sessão ficam guardadas; pacotes de sessões antigas, duplicatas e lixo são ignorados; envio por várias threads; abortar para as retransmissões |
 | [`test_whiteboard.py`](tests/test_whiteboard.py) | validação (30 entradas malformadas + 5.000 aleatórias), determinismo da réplica, efeito da ordem e do "Limpar" no estado, continuidade de traços em trechos, efeito visual da ordem da borracha, bots reproduzíveis, métrica de pares trocados |
-| [`test_integration.py`](tests/test_integration.py) | gerenciador + 4 pares como processos reais: bots com 15% de perda e **um par recebendo o início 1,5 s depois**; 4 "usuários" enviando pela interface HTTP em paralelo com um "Limpar" no meio (incluindo os eventos SSE recebidos pela interface); navegador que reconecta recebe exatamente o estado da réplica; entradas malformadas em todas as portas (HTTP, UDP, TCP de controle, gerenciador); sessões consecutivas |
+| [`test_integration.py`](tests/test_integration.py) | gerenciador + 4 pares como processos reais: bots com 15% de perda e **um par recebendo o início 1,5 s depois** (com recuperação por NACK e N ACKs por mensagem); 4 "usuários" enviando pela interface HTTP em paralelo com um "Limpar" no meio (incluindo os eventos SSE recebidos pela interface); navegador que reconecta recebe exatamente o estado da réplica; entradas malformadas em todas as portas (HTTP, UDP, TCP de controle, gerenciador); sessões consecutivas alternando os três modos |
 | [`test_failures.py`](tests/test_failures.py) | **falha de processo** (`kill -9` no meio da sessão): os outros não quebram, param de entregar e apontam quem os bloqueia; ninguém termina a sessão; abortar libera os pares e para as retransmissões; o coordenador descarta o par morto na sessão seguinte, aborta a sessão quando um par morre no meio dela e destrava pares presos numa sessão deixada por um coordenador que caiu |
 | [`test_e2e_browser.py`](tests/test_e2e_browser.py) | 4 navegadores reais: desenho bloqueado fora de sessão; três pessoas desenhando enquanto outra **recarrega a página**; **"Limpar" no meio do traço de outra pessoa**; "Limpar" exige confirmação; celular de 390 px com **toque** (só Chromium). Em todos, os quadros têm de ser idênticos pixel a pixel. Passam em **Chromium, Firefox e WebKit** (motor do Safari) |
 
 Além da suíte:
 
 - **Versões do Python**: a suíte passa no 3.8, 3.9, 3.10, 3.11, 3.12, 3.13 e 3.14 (contêineres `python:3.x-slim`).
-- **Carga**: 8 pares, 300 operações cada, jitter de 100 ms e 10% de perda: 2.408 entregas idênticas em todas as réplicas.
+- **Carga**: 8 pares, 300 operações cada, jitter de 100 ms e 10% de perda: 2.408 entregas idênticas em todas as réplicas. Com o modo `lamport`, também 8 pares com 20% de perda e jitter de 200 ms (duas rodadas): 808 entregas idênticas.
 - **Sessão longa**: 4 pares com 2.500 operações cada (≈ 2,5 min de desenho contínuo, sem limpar), com um navegador aberto o tempo todo: 10.004 entregas idênticas; latência estável (35 ms de média com jitter de 30 ms); memória de cada par crescendo de forma linear, ≈ 1 MB a cada 1.000 operações (o log da sessão fica em memória); recarregar a página com o quadro cheio redesenha tudo em 0,9 s.
 
-Para conferir que os testes detectam erros de verdade, foram injetados bugs no algoritmo de ordenação (entregar sem esperar confirmações, desempatar pela ordem de chegada em vez do id, não enviar ACKs): os três foram detectados.
+Para conferir que os testes detectam erros de verdade, foram injetados bugs no algoritmo de ordenação. Na variante com ACK implícito (entregar sem esperar confirmações, desempatar pela ordem de chegada em vez do id, não enviar ACKs), os três foram detectados. Na variante com ACK explícito, cinco bugs foram detectados: descartar todo ACK que chega ao topo da fila; não confirmar as próprias mensagens; não aplicar a regra de recepção de Lamport; entregar sem a condição (b); aceitar timestamp igual em vez de maior na condição (b). Duas outras alterações não mudam o comportamento, e os testes corretamente não as acusam: ignorar a evidência do próprio processo, que sempre existe porque ele confirma tudo o que recebe; e não incrementar o relógio ao enviar o ACK, que continua tendo timestamp maior.
 
 Problemas encontrados pelos testes e corrigidos:
+
+- **ACK que ultrapassa a mensagem** (modo `lamport`). A primeira versão descartava os ACKs que chegavam ao topo da fila. Numa das 300 sementes, o ACK de P2 para *m* chegou a P1 antes de *m* (vindo por outro canal) e foi descartado; *m* ficou presa para sempre. Agora um ACK só sai da fila quando há uma mensagem mais nova do mesmo processo (seção 3.2).
 
 - **Traço atravessando um "Limpar".** Se uma pessoa limpava o quadro enquanto outra estava no meio de um traço, a réplica descartava o resto do traço (parecia uma lacuna), mas a interface o desenhava: a tela deixava de corresponder à réplica e mudava ao recarregar a página. Agora o traço continua no quadro limpo, e o processo só repassa à interface o que a réplica aplicou.
 - **Timeout de retransmissão** igual ao dobro do maior RTT possível; reduzido ao RTT máximo + 50 ms, o que cortou pela metade a latência com perda de pacotes (de 784 para 418 ms no teste de carga com 8 pares).
@@ -420,8 +462,8 @@ Problemas encontrados pelos testes e corrigidos:
 ## 8. Limitações e trabalhos futuros
 
 - **Grupo fixo por sessão.** Os membros são definidos no início; processos não entram nem saem durante uma sessão. Um navegador pode desconectar e reconectar à vontade (recebe o estado do seu processo), mas um *processo* novo só participa da próxima sessão.
-- **Sem tolerância a falhas de processo.** A regra de entrega espera uma mensagem de *todos* os processos; se um deles cai, os outros param de entregar. O sistema detecta e se recupera (a interface mostra quem está bloqueando, o coordenador aborta a sessão e a próxima começa sem o processo morto), mas a sessão em andamento se perde. Continuar a sessão sem o processo exigiria detecção de falhas e troca de visão do grupo (*view-synchronous multicast*), fora do escopo deste trabalho.
-- **Custo de mensagens.** No pior caso cada operação gera *N* ACKs para *N* destinos (O(N²) datagramas). Alternativas: um **sequenciador** central (menos mensagens, mas ponto único de falha), ou agrupar várias operações por mensagem.
+- **Sem tolerância a falhas de processo.** A regra de entrega espera uma mensagem de *todos* os processos; se um deles cai, os outros param de entregar. O sistema detecta e se recupera (a interface mostra quem está bloqueando, o coordenador aborta a sessão e a próxima começa sem o processo morto), mas a sessão em andamento se perde. A ordem nunca é violada (seção 4), mas, se o remetente cai no meio de um multicast, alguns processos podem ter entregado mensagens que outros não receberam. Continuar a sessão sem o processo, com todos entregando as mesmas mensagens, exige **sincronia virtual** (multicast atômico): detectar a falha e trocar a visão do grupo. Antes da troca, os receptores encaminham entre si as mensagens ainda instáveis, que guardam em buffer, e só entregam as que já se tornaram estáveis (recebidas por todos os membros que não falharam). O buffer de histórico e os ACKs cumulativos do transporte já dão a informação de estabilidade, mas a troca de visão não foi implementada.
+- **Custo de mensagens.** No modo `lamport`, cada operação gera *N* ACKs, cada um enviado a *N − 1* destinos (O(N²) datagramas, além dos ACKs e NACKs do transporte); o modo `total` evita boa parte deles quando há tráfego concorrente. Alternativas: um **sequenciador** central (menos mensagens, mas ponto único de falha), ou agrupar várias operações por mensagem.
 - **Estado só em memória.** O quadro some quando a sessão termina, e a memória cresce com a sessão (≈ 1 MB a cada 1.000 operações); seria simples salvar o log de operações ou um *snapshot* periódico.
 - **Barra de ferramentas pequena no celular.** A barra é desenhada dentro do canvas (como no `paint.js` original) e encolhe junto com ele: em telas estreitas os botões ficam com ≈ 20 px. Funciona, mas o ideal seria uma barra em HTML.
 - **Não testado na nuvem.** Os experimentos usaram uma máquina só e contêineres com latência emulada pelo kernel; os passos para a nuvem estão na seção 6.4.
