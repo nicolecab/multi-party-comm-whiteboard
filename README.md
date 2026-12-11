@@ -17,8 +17,9 @@ Isso só funciona se **todas as réplicas aplicarem as operações na mesma orde
 5. [O que mudou em relação aos códigos base](#5-o-que-mudou-em-relação-aos-códigos-base)
 6. [Como executar](#6-como-executar)
 7. [Experimentos e resultados](#7-experimentos-e-resultados) · [Rede real em Docker](#71-rede-real-entre-contêineres-em-duas-regiões) · [Testes automatizados](#73-testes-automatizados)
-8. [Limitações e trabalhos futuros](#8-limitações-e-trabalhos-futuros)
-9. [Referências](#9-referências)
+8. [Garantias de consistência](#8-garantias-de-consistência)
+9. [Limitações e trabalhos futuros](#9-limitações-e-trabalhos-futuros)
+10. [Referências](#10-referências)
 
 ---
 
@@ -459,7 +460,87 @@ Problemas encontrados pelos testes e corrigidos:
 
 ---
 
-## 8. Limitações e trabalhos futuros
+## 8. Garantias de consistência
+ 
+Esta seção reúne o que a implementação garante, em que condições e o que fica de fora. Os dados da seção 7 são evidência de que a implementação cumpre a garantia, porém a garantia vem do algoritmo.
+ 
+### 8.1 O que é garantido
+ 
+Numa sessão sem falhas de processo e nos modos `lamport` e `total`:
+ 
+- **Acordo e ordem total.** Todas as réplicas entregam o mesmo conjunto de operações, e duas operações quaisquer são entregues na mesma ordem relativa em todas elas.
+- **Causalidade.** Se um processo entregou *m* antes de enviar *m′*, então *m* vem antes de *m′* em todas as réplicas.
+- **Mesmo estado.** O quadro é uma função determinística da sequência entregue: réplicas que entregaram a mesma sequência têm o mesmo resumo de estado e a mesma imagem. Durante a sessão, a sequência entregue por um processo é sempre prefixo da entregue por outro: as réplicas podem estar em pontos diferentes da mesma história, mas nunca em histórias diferentes.
+ 
+Como a garantia é obtida:
+ 
+1. A posição de cada operação, o par *(L, id)*, é fixada no envio e viaja com a mensagem. Os pares são todos distintos, então existe uma única ordem possível.
+2. Cada processo só entrega a mensagem de menor chave da fila, e só depois de ter visto, de todos os outros processos, algo com chave maior (condição (b)). Como os canais são FIFO, nenhuma mensagem de chave menor pode chegar depois. Logo, cada processo entrega em ordem crescente de chave.
+3. O transporte entrega toda mensagem a todos os processos, então as sequências entregues têm os mesmos elementos, na mesma ordem.
+4. Como a réplica é determinística, a mesma sequência produz o mesmo estado.
+ 
+Isto é consistência entre réplicas, não fidelidade ao tempo real. A ordem total respeita a causalidade, mas não a ordem em que as pessoas de fato desenharam: de duas operações concorrentes, ganha a de menor *(L, id)*, e todos concordam com isso. A garantia vale também só para o quadro oficial: a prévia local é provisória e pode mudar de posição quando a operação é entregue.
+ 
+### 8.2 Por que o transporte FIFO, sozinho, não basta
+ 
+O FIFO só ordena mensagens **do mesmo remetente**. Entre remetentes diferentes não há ordem, e cada destino pode ver as mensagens intercaladas de um jeito. No exemplo, cada canal carrega uma única mensagem, então é FIFO trivialmente, e mesmo assim P2 e P3 aplicam *A* e *B* em ordens opostas:
+ 
+```mermaid
+sequenceDiagram
+  participant P0
+  participant P1
+  participant P2
+  participant P3
+  Note over P0,P1: P0 envia A e P1 envia B, ao mesmo tempo
+  P0->>P2: A
+  P1->>P3: B
+  P0->>P3: A
+  P1->>P2: B
+  Note over P2: recebe A, B → aplica A e depois B
+  Note over P3: recebe B, A → aplica B e depois A
+```
+ 
+As operações do quadro não comutam, então as réplicas divergem. O modo `none` mostra isso na prática: usa exatamente o mesmo transporte confiável e FIFO e, mesmo assim, termina com um estado diferente por réplica em todas as configurações. Com a ordenação total, P2 e P3 esperam a evidência dos demais e entregam as duas operações na ordem dos timestamps (por exemplo, *A* (1, 0) antes de *B* (1, 1)).
+ 
+A ordem global vem da camada de ordenação; o FIFO é o que torna segura a sua condição de entrega. Cada camada contribui com uma parte:
+ 
+| Propriedade | Camada | Papel na ordem total |
+|---|---|---|
+| Toda mensagem chega a todos, uma vez | transporte | todas as réplicas têm as mesmas mensagens para ordenar |
+| Mensagens do mesmo remetente chegam na ordem de envio | transporte | torna a condição (b) segura: algo de *Pₖ* com timestamp maior só chega depois de tudo o que *Pₖ* enviou antes |
+| Posição global *(L, id)* de cada mensagem | ordenação | define uma única ordem para todos |
+| Condição de entrega (b) | ordenação | detecta que nenhuma mensagem anterior está a caminho |
+| Estado = função da sequência entregue | aplicação | mesma sequência ⇒ mesmo quadro |
+ 
+### 8.3 Condições necessárias
+ 
+- **Transporte confiável e FIFO**, inclusive para os ACKs da ordenação, que seguem na mesma sequência por remetente que os dados. Sem isso, ter visto algo de *Pₖ* com timestamp maior não implicaria que as mensagens anteriores de *Pₖ* já chegaram.
+- **Timestamps crescentes por processo, na ordem de envio.** Em [`ordering.py`](ordering.py), o relógio é atualizado e a mensagem é entregue ao transporte sob o mesmo *lock*, então a ordem dos timestamps e a ordem de envio coincidem.
+- **Grupo fixo e igual para todos.** A lista de membros vai na mensagem de início, e a regra de entrega espera evidência dos *N* processos.
+- **Processos ativos até o fim da sessão.** Esta condição é de **vivacidade**: se um processo para de responder, a ordem não é violada, mas ninguém mais entrega.
+- **Réplica determinística, atualizada só por operações entregues.** O quadro só muda com operações entregues, na ordem de entrega, e a validação dá o mesmo resultado em todas as réplicas.
+- **Não são necessários** relógios físicos sincronizados nem um limite para o atraso da rede: os timestamps são lógicos, e perda ou atraso afetam a latência, não a ordem.
+ 
+### 8.4 O que não é coberto
+ 
+O que as limitações encontradas significam para a garantia:
+ 
+- **Queda de um processo.** A entrega bloqueia nos demais e a sessão se perde. A ordem não é violada, mas não há garantia de que a sessão termine com as réplicas completas.
+- **Queda do remetente no meio de um multicast.** A mensagem pode ter chegado a só parte do grupo. As sequências entregues continuam sendo prefixos umas das outras, mas podem parar em pontos diferentes, ou seja, sem acordo sobre o conjunto de mensagens. Isso exigiria sincronia virtual.
+- **Rede particionada ou processo inalcançável por muito tempo.** Para a regra de entrega, equivale a uma queda: a entrega para, e o transporte segue retransmitindo (com *timeout* limitado a 3 s) até a comunicação voltar. Esse cenário não foi testado.
+- **Entrada ou saída de processos durante a sessão.** O grupo é fixo.
+- **Processos maliciosos ou com defeito arbitrário.** A validação confere o formato das mensagens, não a honestidade dos timestamps; um processo que os falsifique pode violar a ordem. Não há autenticação.
+ 
+### 8.5 Como interpretar os resultados
+ 
+- **O que os dados sustentam.** Em todas as configurações com ordenação total (tabelas de jitter e perda, Docker e testes de carga), as réplicas terminaram com um único estado final, e o modo `none`, com a mesma carga e o mesmo transporte, divergiu em todas. É esse contraste que permite atribuir a consistência à ordenação, e não a uma rede ou carga favoráveis.
+- **O que não provam.** Execuções finitas não demonstram a garantia, como discutido na seção 8.1. Os testes de [`test_ordering.py`](tests/test_ordering.py) (300 sementes, com oráculo das condições (a) e (b)) conferem a implementação contra esse argumento em intercalações variadas, e os experimentos mostram que o conjunto funciona com atraso, jitter e perda.
+- **Qual critério vale como consistência.** "Estados finais distintos" compara o resumo encadeado da sequência entregue, que é mais estrito que a imagem: duas réplicas podem ter pixels iguais com sequências diferentes (modo `none` com jitter 0: 4 estados, 0% de pixels divergentes). Por isso consistência, aqui, é mesmo resumo e mesma ordem de entrega; "pixels divergentes" mede só o efeito visível.
+- **Escopo.** As tabelas usam 4 pares numa máquina; o Docker, 5 contêineres em duas regiões; a carga, 8 pares. Todos com a carga sintética de bots. Falhas de processo só foram exercitadas nos testes automatizados, não nas tabelas. O texto da seção 7 atribui as perdas de 15–20% ao modo `lamport`; para o `total`, a perda documentada é a de 2% da região B no Docker. Nada foi medido em nuvem real.
+ 
+---
+
+## 9. Limitações e trabalhos futuros
 
 - **Grupo fixo por sessão.** Os membros são definidos no início; processos não entram nem saem durante uma sessão. Um navegador pode desconectar e reconectar à vontade (recebe o estado do seu processo), mas um *processo* novo só participa da próxima sessão.
 - **Sem tolerância a falhas de processo.** A regra de entrega espera uma mensagem de *todos* os processos; se um deles cai, os outros param de entregar. O sistema detecta e se recupera (a interface mostra quem está bloqueando, o coordenador aborta a sessão e a próxima começa sem o processo morto), mas a sessão em andamento se perde. A ordem nunca é violada (seção 4), mas, se o remetente cai no meio de um multicast, alguns processos podem ter entregado mensagens que outros não receberam. Continuar a sessão sem o processo, com todos entregando as mesmas mensagens, exige **sincronia virtual** (multicast atômico): detectar a falha e trocar a visão do grupo. Antes da troca, os receptores encaminham entre si as mensagens ainda instáveis, que guardam em buffer, e só entregam as que já se tornaram estáveis (recebidas por todos os membros que não falharam). O buffer de histórico e os ACKs cumulativos do transporte já dão a informação de estabilidade, mas a troca de visão não foi implementada.
@@ -471,7 +552,7 @@ Problemas encontrados pelos testes e corrigidos:
 
 ---
 
-## 9. Referências
+## 10. Referências
 
 - A. S. Tanenbaum, M. van Steen. *Distributed Systems*, 3ª/4ª ed. — §6.2 (relógios lógicos de Lamport e multicast totalmente ordenado).
 - L. Lamport. *Time, Clocks, and the Ordering of Events in a Distributed System.* Communications of the ACM, 21(7), 1978.
