@@ -457,6 +457,41 @@ Problemas encontrados pelos testes e corrigidos:
 - **Falha de processo deixava o sistema travado**: os pares sobreviventes ficavam presos numa sessão que nunca terminava (recusando a próxima), retransmitiam para o processo morto sem parar, e o coordenador quebrava ao tentar contatá-lo. Agora o sistema se recupera como descrito na seção 4.
 - **Prévia que nunca sumia**: quando uma sessão era abortada, os trechos que a pessoa tinha desenhado e que nunca seriam entregues ficavam na tela; agora são descartados.
 
+## 7.4. Avaliação experimental
+
+Foram realizados dois experimentos, com cinco rodadas por configuração. O primeiro compara os mecanismos sem perda de mensagens, variando o número de pares entre 2 e 3. O segundo mantém 3 pares e varia a taxa de perda entre 0%, 2%, 5% e 10%.
+
+### Experimento A — Número de pares
+
+**Consistência**
+
+![Consistência](experiments/results/expA/analysis/figs/fig1_consistencia_d0_j0_l0.png)
+
+**Latência**
+
+![Latência](experiments/results/expA/analysis/figs/fig2_latencia_d0_j0_l0.png)
+
+**Custo em mensagens**
+
+![Mensagens](experiments/results/expA/analysis/figs/fig3_mensagens_d0_j0_l0.png)
+
+Sem ordenação, apenas 60% das sessões terminaram com réplicas consistentes. Os mecanismos `total` e `lamport` atingiram 100% tanto com 2 quanto com 3 pares. Essa garantia teve custo: em relação à ausência de ordenação, `total` utilizou aproximadamente 2 a 2,9 vezes mais mensagens, enquanto `lamport` utilizou 3 a 4 vezes mais. A latência média aumentou menos de 1 ms nos dois mecanismos.
+
+### Experimento B — Perda de mensagens
+
+**Consistência, latência e mensagens por taxa de perda**
+
+| Taxa de perda | Consistência | Latência | Mensagens |
+|---|---|---|---|
+| 0% | ![Consistência 0%](experiments/results/expB/analysis/figs/fig1_consistencia_d0_j0_l0.png) | ![Latência 0%](experiments/results/expB/analysis/figs/fig2_latencia_d0_j0_l0.png) | ![Mensagens 0%](experiments/results/expB/analysis/figs/fig3_mensagens_d0_j0_l0.png) |
+| 2% | ![Consistência 2%](experiments/results/expB/analysis/figs/fig1_consistencia_d0_j0_l2.png) | ![Latência 2%](experiments/results/expB/analysis/figs/fig2_latencia_d0_j0_l2.png) | ![Mensagens 2%](experiments/results/expB/analysis/figs/fig3_mensagens_d0_j0_l2.png) |
+| 5% | ![Consistência 5%](experiments/results/expB/analysis/figs/fig1_consistencia_d0_j0_l5.png) | ![Latência 5%](experiments/results/expB/analysis/figs/fig2_latencia_d0_j0_l5.png) | ![Mensagens 5%](experiments/results/expB/analysis/figs/fig3_mensagens_d0_j0_l5.png) |
+| 10% | ![Consistência 10%](experiments/results/expB/analysis/figs/fig1_consistencia_d0_j0_l10.png) | ![Latência 10%](experiments/results/expB/analysis/figs/fig2_latencia_d0_j0_l10.png) | ![Mensagens 10%](experiments/results/expB/analysis/figs/fig3_mensagens_d0_j0_l10.png) |
+
+![Efeito da perda](experiments/results/expB/analysis/figs/fig4_perda_d0_j0.png)
+
+Com o aumento da perda, a consistência do mecanismo sem ordenação caiu de 40% para 0%, enquanto `total` e `lamport` mantiveram 100% em todas as configurações. Em contrapartida, a latência dos mecanismos ordenados aumentou significativamente, chegando a aproximadamente 78 ms no `total` e 101 ms no `lamport`, com perda de 10%. O mecanismo `total` também apresentou menor custo em mensagens: utilizou entre 58% e 74% dos datagramas de `lamport`, dependendo da taxa de perda.
+
 ---
 
 ## 8. Limitações e trabalhos futuros
