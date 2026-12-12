@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    5,
+    4
+  ],
+  "max_inverted_pairs_pct": 0.011,
+  "session": 1797036743860,
+  "config": {
+    "ordering": "none",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.0,
+    "seed": 43,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 12,
+  "distinct_states": 2,
+  "state_hashes": [
+    "6e963bacbd20",
+    "528bb55d44e6",
+    "528bb55d44e6"
+  ],
+  "elapsed_s": [
+    5.42,
+    5.42,
+    5.42
+  ],
+  "latency_ms": [
+    {
+      "mean": 0.14,
+      "p50": 0.14,
+      "p95": 0.18,
+      "max": 0.23,
+      "n": 100
+    },
+    {
+      "mean": 0.14,
+      "p50": 0.14,
+      "p95": 0.19,
+      "max": 0.28,
+      "n": 100
+    },
+    {
+      "mean": 0.13,
+      "p50": 0.13,
+      "p95": 0.18,
+      "max": 0.25,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 0,
+      "nack_retransmitted": 0,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 0,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 0
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 0,
+      "nack_retransmitted": 0,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 0,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 0
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 0,
+      "nack_retransmitted": 0,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 0,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 0
+    }
+  ],
+  "latency_mean_ms": 0.1,
+  "latency_p95_ms": 0.2
+}

@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    94,
+    137
+  ],
+  "max_inverted_pairs_pct": 0.299,
+  "session": 1797036899240,
+  "config": {
+    "ordering": "none",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.05,
+    "seed": 44,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 139,
+  "distinct_states": 3,
+  "state_hashes": [
+    "c7135f46279f",
+    "fd3031c58215",
+    "2e22fad85dc2"
+  ],
+  "elapsed_s": [
+    5.54,
+    5.58,
+    5.54
+  ],
+  "latency_ms": [
+    {
+      "mean": 0.16,
+      "p50": 0.16,
+      "p95": 0.21,
+      "max": 0.25,
+      "n": 100
+    },
+    {
+      "mean": 0.57,
+      "p50": 0.15,
+      "p95": 2.29,
+      "max": 20.75,
+      "n": 100
+    },
+    {
+      "mean": 0.72,
+      "p50": 0.14,
+      "p95": 0.74,
+      "max": 30.35,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 1,
+      "nacks_sent": 7,
+      "nack_retransmitted": 6,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 10,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 782
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 2,
+      "nacks_sent": 7,
+      "nack_retransmitted": 6,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 9,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 775
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 1,
+      "nacks_sent": 6,
+      "nack_retransmitted": 6,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 14,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 795
+    }
+  ],
+  "latency_mean_ms": 0.5,
+  "latency_p95_ms": 2.3
+}
