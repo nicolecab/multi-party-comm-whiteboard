@@ -1,0 +1,51 @@
+{
+  "args": {
+    "groupmngr": "127.0.0.1",
+    "groupmngr_port": 5680,
+    "port": 5678,
+    "n_list": "3",
+    "orderings": "none,total,lamport",
+    "runs": 5,
+    "ops": 100,
+    "delay": 0,
+    "jitter_list": "0",
+    "loss_list": "0,0.02,0.05,0.10",
+    "eraser": 0.25,
+    "clear": 0.03,
+    "seed": 42,
+    "order_ips": "54.80.43.186,54.91.105.14,54.198.86.33",
+    "timeout": 300,
+    "pause": 2.0,
+    "warmup": 1,
+    "images": false,
+    "out": "experiments/results/expB",
+    "label": "B: N=3, perda emulada",
+    "check": false,
+    "no_images": true,
+    "ordering": null,
+    "mode": "bots",
+    "jitter": 0,
+    "loss": 0.0
+  },
+  "peers": [
+    {
+      "ipaddr": "54.80.43.186",
+      "udp_port": 6789,
+      "tcp_port": 5679,
+      "http_port": 8000
+    },
+    {
+      "ipaddr": "54.91.105.14",
+      "udp_port": 6789,
+      "tcp_port": 5679,
+      "http_port": 8000
+    },
+    {
+      "ipaddr": "54.198.86.33",
+      "udp_port": 6789,
+      "tcp_port": 5679,
+      "http_port": 8000
+    }
+  ],
+  "started": "2026-12-12T00:52:16.291146"
+}

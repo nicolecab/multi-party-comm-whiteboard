@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    199,
+    328
+  ],
+  "max_inverted_pairs_pct": 0.717,
+  "session": 1797037000814,
+  "config": {
+    "ordering": "none",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.1,
+    "seed": 45,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 209,
+  "distinct_states": 3,
+  "state_hashes": [
+    "280992e91687",
+    "07952139d347",
+    "574a480acf58"
+  ],
+  "elapsed_s": [
+    5.43,
+    5.43,
+    5.43
+  ],
+  "latency_ms": [
+    {
+      "mean": 0.14,
+      "p50": 0.14,
+      "p95": 0.17,
+      "max": 0.38,
+      "n": 100
+    },
+    {
+      "mean": 0.13,
+      "p50": 0.13,
+      "p95": 0.19,
+      "max": 0.28,
+      "n": 100
+    },
+    {
+      "mean": 0.14,
+      "p50": 0.13,
+      "p95": 0.18,
+      "max": 0.27,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 6,
+      "nacks_sent": 18,
+      "nack_retransmitted": 22,
+      "received": 203,
+      "duplicates": 1,
+      "out_of_order": 27,
+      "acks": 203,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1389
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 3,
+      "nacks_sent": 18,
+      "nack_retransmitted": 15,
+      "received": 203,
+      "duplicates": 1,
+      "out_of_order": 27,
+      "acks": 203,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1345
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 5,
+      "nacks_sent": 19,
+      "nack_retransmitted": 15,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 36,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1440
+    }
+  ],
+  "latency_mean_ms": 0.1,
+  "latency_p95_ms": 0.2
+}

@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    0,
+    0
+  ],
+  "max_inverted_pairs_pct": 0.0,
+  "session": 1797036868941,
+  "config": {
+    "ordering": "lamport",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.02,
+    "seed": 44,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 0,
+  "distinct_states": 1,
+  "state_hashes": [
+    "1d3d19119b3d",
+    "1d3d19119b3d",
+    "1d3d19119b3d"
+  ],
+  "elapsed_s": [
+    5.53,
+    5.52,
+    5.52
+  ],
+  "latency_ms": [
+    {
+      "mean": 2.58,
+      "p50": 0.8,
+      "p95": 18.32,
+      "max": 37.64,
+      "n": 100
+    },
+    {
+      "mean": 2.17,
+      "p50": 0.88,
+      "p95": 16.75,
+      "max": 19.84,
+      "n": 100
+    },
+    {
+      "mean": 13.23,
+      "p50": 0.85,
+      "p95": 116.94,
+      "max": 247.18,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 0,
+      "nacks_sent": 17,
+      "nack_retransmitted": 20,
+      "received": 808,
+      "duplicates": 0,
+      "out_of_order": 18,
+      "acks": 808,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 603
+    },
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 1,
+      "nacks_sent": 20,
+      "nack_retransmitted": 9,
+      "received": 808,
+      "duplicates": 0,
+      "out_of_order": 31,
+      "acks": 808,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 594
+    },
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 0,
+      "nacks_sent": 12,
+      "nack_retransmitted": 21,
+      "received": 808,
+      "duplicates": 0,
+      "out_of_order": 48,
+      "acks": 808,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 612
+    }
+  ],
+  "latency_mean_ms": 6.0,
+  "latency_p95_ms": 116.9
+}

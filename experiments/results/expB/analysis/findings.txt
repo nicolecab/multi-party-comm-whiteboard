@@ -1,0 +1,16 @@
+Sessões: 60 no total, 60 válidas, 0 incompletas/falhas (excluídas das médias).
+- sem ordenação (none): 4/20 sessões com réplicas idênticas (20%).
+- total, ACK implícito (total): 20/20 sessões com réplicas idênticas (100%).
+- total, ACK explícito (lamport): 20/20 sessões com réplicas idênticas (100%).
+
+[atraso 0 ms, jitter 0 ms, perda 0%]
+- Em N=3, `total` usa 74% dos datagramas de `lamport` (11.8 vs 16.0 por operação).
+
+[atraso 0 ms, jitter 0 ms, perda 2%]
+- Em N=3, `total` usa 72% dos datagramas de `lamport` (11.8 vs 16.3 por operação).
+
+[atraso 0 ms, jitter 0 ms, perda 5%]
+- Em N=3, `total` usa 68% dos datagramas de `lamport` (11.5 vs 16.9 por operação).
+
+[atraso 0 ms, jitter 0 ms, perda 10%]
+- Em N=3, `total` usa 58% dos datagramas de `lamport` (10.4 vs 17.9 por operação).

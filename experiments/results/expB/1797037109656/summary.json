@@ -1,0 +1,115 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    0,
+    0
+  ],
+  "max_inverted_pairs_pct": 0.0,
+  "session": 1797037109656,
+  "config": {
+    "ordering": "total",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.1,
+    "seed": 46,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 0,
+  "distinct_states": 1,
+  "state_hashes": [
+    "c357b9f7b5bf",
+    "c357b9f7b5bf",
+    "c357b9f7b5bf"
+  ],
+  "elapsed_s": [
+    5.5,
+    5.5,
+    5.5
+  ],
+  "latency_ms": [
+    {
+      "mean": 63.01,
+      "p50": 26.97,
+      "p95": 254.79,
+      "max": 287.53,
+      "n": 100
+    },
+    {
+      "mean": 86.74,
+      "p50": 58.33,
+      "p95": 264.46,
+      "max": 311.94,
+      "n": 100
+    },
+    {
+      "mean": 65.63,
+      "p50": 25.75,
+      "p95": 265.74,
+      "max": 309.16,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 246,
+      "datagrams": 492,
+      "retransmitted": 13,
+      "nacks_sent": 39,
+      "nack_retransmitted": 37,
+      "received": 476,
+      "duplicates": 2,
+      "out_of_order": 82,
+      "acks": 476,
+      "data_sent": 101,
+      "acks_sent": 145,
+      "acks_saved": 57,
+      "netem_dropped": 2210
+    },
+    {
+      "sent": 234,
+      "datagrams": 468,
+      "retransmitted": 9,
+      "nacks_sent": 42,
+      "nack_retransmitted": 40,
+      "received": 492,
+      "duplicates": 6,
+      "out_of_order": 128,
+      "acks": 492,
+      "data_sent": 101,
+      "acks_sent": 133,
+      "acks_saved": 69,
+      "netem_dropped": 2168
+    },
+    {
+      "sent": 240,
+      "datagrams": 480,
+      "retransmitted": 14,
+      "nacks_sent": 42,
+      "nack_retransmitted": 46,
+      "received": 485,
+      "duplicates": 5,
+      "out_of_order": 119,
+      "acks": 485,
+      "data_sent": 101,
+      "acks_sent": 139,
+      "acks_saved": 63,
+      "netem_dropped": 2288
+    }
+  ],
+  "latency_mean_ms": 71.8,
+  "latency_p95_ms": 265.7
+}

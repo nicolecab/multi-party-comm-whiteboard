@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    32,
+    25
+  ],
+  "max_inverted_pairs_pct": 0.07,
+  "session": 1797036961541,
+  "config": {
+    "ordering": "none",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.02,
+    "seed": 45,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 65,
+  "distinct_states": 3,
+  "state_hashes": [
+    "b2f1d7f0be87",
+    "4852393c7354",
+    "82a5ce16df9b"
+  ],
+  "elapsed_s": [
+    5.58,
+    5.57,
+    5.56
+  ],
+  "latency_ms": [
+    {
+      "mean": 0.27,
+      "p50": 0.14,
+      "p95": 0.22,
+      "max": 13.11,
+      "n": 100
+    },
+    {
+      "mean": 0.48,
+      "p50": 0.14,
+      "p95": 0.98,
+      "max": 15.74,
+      "n": 100
+    },
+    {
+      "mean": 0.24,
+      "p50": 0.14,
+      "p95": 0.5,
+      "max": 6.73,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 4,
+      "nack_retransmitted": 6,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 4,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1155
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 4,
+      "nack_retransmitted": 5,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 4,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1108
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 5,
+      "nack_retransmitted": 2,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 5,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 1191
+    }
+  ],
+  "latency_mean_ms": 0.3,
+  "latency_p95_ms": 1.0
+}

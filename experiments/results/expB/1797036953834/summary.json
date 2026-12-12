@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    0,
+    0
+  ],
+  "max_inverted_pairs_pct": 0.0,
+  "session": 1797036953834,
+  "config": {
+    "ordering": "lamport",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.02,
+    "seed": 45,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 0,
+  "distinct_states": 1,
+  "state_hashes": [
+    "286b2cda001c",
+    "286b2cda001c",
+    "286b2cda001c"
+  ],
+  "elapsed_s": [
+    5.6,
+    5.6,
+    5.6
+  ],
+  "latency_ms": [
+    {
+      "mean": 13.13,
+      "p50": 0.76,
+      "p95": 104.38,
+      "max": 292.84,
+      "n": 100
+    },
+    {
+      "mean": 1.66,
+      "p50": 0.86,
+      "p95": 7.25,
+      "max": 34.58,
+      "n": 100
+    },
+    {
+      "mean": 14.68,
+      "p50": 0.76,
+      "p95": 139.44,
+      "max": 236.1,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 0,
+      "nacks_sent": 16,
+      "nack_retransmitted": 17,
+      "received": 811,
+      "duplicates": 3,
+      "out_of_order": 38,
+      "acks": 811,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 1145
+    },
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 0,
+      "nacks_sent": 11,
+      "nack_retransmitted": 16,
+      "received": 808,
+      "duplicates": 0,
+      "out_of_order": 15,
+      "acks": 808,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 1101
+    },
+    {
+      "sent": 404,
+      "datagrams": 808,
+      "retransmitted": 4,
+      "nacks_sent": 19,
+      "nack_retransmitted": 13,
+      "received": 808,
+      "duplicates": 0,
+      "out_of_order": 50,
+      "acks": 808,
+      "data_sent": 101,
+      "acks_sent": 303,
+      "netem_dropped": 1185
+    }
+  ],
+  "latency_mean_ms": 9.8,
+  "latency_p95_ms": 139.4
+}

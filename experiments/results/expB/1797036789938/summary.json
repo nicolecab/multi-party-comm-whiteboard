@@ -1,0 +1,112 @@
+{
+  "inverted_pairs_vs_peer0": [
+    0,
+    77,
+    132
+  ],
+  "max_inverted_pairs_pct": 0.289,
+  "session": 1797036789938,
+  "config": {
+    "ordering": "none",
+    "mode": "bots",
+    "n_ops": 100,
+    "delay_ms": 0,
+    "jitter_ms": 0,
+    "loss": 0.05,
+    "seed": 43,
+    "eraser_prob": 0.25,
+    "clear_prob": 0.03
+  },
+  "peers": 3,
+  "peer_ids": [
+    0,
+    1,
+    2
+  ],
+  "delivered": [
+    303,
+    303,
+    303
+  ],
+  "unordered_rounds": 109,
+  "distinct_states": 3,
+  "state_hashes": [
+    "6f183d41e293",
+    "57ac56225d7b",
+    "6ba7255b42ce"
+  ],
+  "elapsed_s": [
+    5.63,
+    5.63,
+    5.63
+  ],
+  "latency_ms": [
+    {
+      "mean": 0.14,
+      "p50": 0.14,
+      "p95": 0.22,
+      "max": 0.25,
+      "n": 100
+    },
+    {
+      "mean": 0.14,
+      "p50": 0.13,
+      "p95": 0.2,
+      "max": 0.22,
+      "n": 100
+    },
+    {
+      "mean": 0.13,
+      "p50": 0.13,
+      "p95": 0.17,
+      "max": 0.25,
+      "n": 100
+    }
+  ],
+  "stats": [
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 1,
+      "nacks_sent": 11,
+      "nack_retransmitted": 7,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 15,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 77
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 2,
+      "nacks_sent": 5,
+      "nack_retransmitted": 11,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 5,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 89
+    },
+    {
+      "sent": 101,
+      "datagrams": 202,
+      "retransmitted": 0,
+      "nacks_sent": 10,
+      "nack_retransmitted": 10,
+      "received": 202,
+      "duplicates": 0,
+      "out_of_order": 15,
+      "acks": 202,
+      "data_sent": 101,
+      "acks_sent": 0,
+      "netem_dropped": 89
+    }
+  ],
+  "latency_mean_ms": 0.1,
+  "latency_p95_ms": 0.2
+}
